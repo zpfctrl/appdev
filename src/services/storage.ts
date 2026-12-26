@@ -1,0 +1,135 @@
+import type {
+  Anniversary,
+  Appointment,
+  AuthSession,
+  CloudConfig,
+  FoodItem,
+  Letter,
+  MoodRecord,
+  ScheduleItem,
+  SpaceConfig,
+  TodoItem,
+} from '../types';
+import {
+  createInitialAnniversaries,
+  createInitialAppointments,
+  createInitialConfig,
+  createInitialFoods,
+  createInitialLetters,
+  createInitialMoods,
+  createInitialSchedules,
+  createInitialTodos,
+} from '../data/mockData';
+
+const PREFIX = 'couple_space_v2_';
+
+export const STORAGE_KEYS = {
+  auth: `${PREFIX}auth`,
+  deviceId: `${PREFIX}device_id`,
+  cloud: `${PREFIX}cloud_cfg`,
+  config: `${PREFIX}config`,
+  moods: `${PREFIX}moods`,
+  schedules: `${PREFIX}schedules`,
+  appointments: `${PREFIX}appointments`,
+  letters: `${PREFIX}letters`,
+  foods: `${PREFIX}foods`,
+  anniversaries: `${PREFIX}anniversaries`,
+  todos: `${PREFIX}todos`,
+};
+
+function readJSON<T>(key: string, fallback: () => T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback();
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback();
+  }
+}
+
+function writeJSON<T>(key: string, value: T): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // 忽略空间配额限制
+  }
+}
+
+export function getOrCreateDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(STORAGE_KEYS.deviceId);
+    if (existing) return existing;
+    const id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(STORAGE_KEYS.deviceId, id);
+    return id;
+  } catch {
+    return `dev-${Date.now()}`;
+  }
+}
+
+export interface StoreSnapshot {
+  auth: AuthSession;
+  config: SpaceConfig;
+  moods: MoodRecord[];
+  schedules: ScheduleItem[];
+  appointments: Appointment[];
+  letters: Letter[];
+  foods: FoodItem[];
+  anniversaries: Anniversary[];
+  todos: TodoItem[];
+}
+
+export const storageService = {
+  loadCloudConfig(): CloudConfig | null {
+    return readJSON<CloudConfig | null>(STORAGE_KEYS.cloud, () => null);
+  },
+  saveCloudConfig(cfg: CloudConfig | null) {
+    if (!cfg) {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.cloud);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    writeJSON(STORAGE_KEYS.cloud, cfg);
+  },
+  loadAll(): StoreSnapshot {
+    const deviceId = getOrCreateDeviceId();
+    return {
+      auth: readJSON<AuthSession>(STORAGE_KEYS.auth, () => ({
+        unlocked: false,
+        spaceId: 'local-space',
+        secretCode: '5201314',
+        mySlot: 'a',
+        deviceId,
+      })),
+      config: readJSON<SpaceConfig>(STORAGE_KEYS.config, createInitialConfig),
+      moods: readJSON<MoodRecord[]>(STORAGE_KEYS.moods, createInitialMoods),
+      schedules: readJSON<ScheduleItem[]>(STORAGE_KEYS.schedules, createInitialSchedules),
+      appointments: readJSON<Appointment[]>(
+        STORAGE_KEYS.appointments,
+        createInitialAppointments
+      ),
+      letters: readJSON<Letter[]>(STORAGE_KEYS.letters, createInitialLetters),
+      foods: readJSON<FoodItem[]>(STORAGE_KEYS.foods, createInitialFoods),
+      anniversaries: readJSON<Anniversary[]>(
+        STORAGE_KEYS.anniversaries,
+        createInitialAnniversaries
+      ),
+      todos: readJSON<TodoItem[]>(STORAGE_KEYS.todos, createInitialTodos),
+    };
+  },
+  saveAuth: (v: AuthSession) => writeJSON(STORAGE_KEYS.auth, v),
+  saveConfig: (v: SpaceConfig) => writeJSON(STORAGE_KEYS.config, v),
+  saveMoods: (v: MoodRecord[]) => writeJSON(STORAGE_KEYS.moods, v),
+  saveSchedules: (v: ScheduleItem[]) => writeJSON(STORAGE_KEYS.schedules, v),
+  saveAppointments: (v: Appointment[]) => writeJSON(STORAGE_KEYS.appointments, v),
+  saveLetters: (v: Letter[]) => writeJSON(STORAGE_KEYS.letters, v),
+  saveFoods: (v: FoodItem[]) => writeJSON(STORAGE_KEYS.foods, v),
+  saveAnniversaries: (v: Anniversary[]) => writeJSON(STORAGE_KEYS.anniversaries, v),
+  saveTodos: (v: TodoItem[]) => writeJSON(STORAGE_KEYS.todos, v),
+};

@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+:root {
+  --bg-page: #faf8f5;
+  --bg-outer: #f1ece4;
+  --bg-card: #ffffff;
+  --border-warm: #efeae2;
+  --border-strong: #e3dbd0;
+
+  --accent-coral: #e88d72;
+  --accent-coral-soft: #fdf1ed;
+  --accent-coral-border: #f5d4c8;
+
+  --me-blue: #7ca5c8;
+  --me-blue-soft: #eff5fa;
+  --me-blue-border: #d7e6f4;
+
+  --partner-pink: #e5989b;
+  --partner-pink-soft: #fcf1f2;
+  --partner-pink-border: #f5d8da;
+
+  --free-sage: #8fb996;
+  --free-sage-soft: #eff6f1;
+  --free-sage-border: #cee3d2;
+
+  --text-main: #2d2a26;
+  --text-sub: #8a8279;
+  --text-muted: #b3aba1;
+
+  --shadow-card: 0 8px 28px -6px rgba(45, 42, 38, 0.055),
+    0 2px 8px -2px rgba(45, 42, 38, 0.028);
+  --shadow-float: 0 12px 34px -8px rgba(45, 42, 38, 0.11),
+    0 4px 12px -4px rgba(45, 42, 38, 0.05);
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    background-color: var(--bg-outer);
+    color: var(--text-main);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input,
+  textarea,
+  select {
+    user-select: text;
+    -webkit-user-select: text;
+    font-size: 16px;
+    font-family: inherit;
+    color: var(--text-main);
+  }
+
+  button {
+    cursor: pointer;
+    font-family: inherit;
+  }
+}
+
+/* 细腻奶油纸质感背景 */
+.paper-surface {
+  background-color: var(--bg-page);
+  background-image:
+    radial-gradient(rgba(190, 174, 152, 0.12) 0.7px, transparent 0.7px),
+    radial-gradient(rgba(232, 141, 114, 0.05) 1px, transparent 1px);
+  background-size: 20px 20px, 38px 38px;
+  background-position: 0 0, 10px 10px;
+}
+
+/* 信纸横线纹理 */
+.letter-paper {
+  background-color: #fffdf9;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 31px,
+    rgba(227, 217, 203, 0.52) 31px,
+    rgba(227, 217, 203, 0.52) 32px
+  );
+  background-position: 0 10px;
+}
+
+/* 通用治愈系白卡 */
+.warm-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-warm);
+  box-shadow: var(--shadow-card);
+}
+
+/* 隐藏滚动条 */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* 移动端安全区适配 */
+.safe-top {
+  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+}
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 14px);
+}
+
+/* 3D 翻牌工具类 */
+.perspective-1000 {
+  perspective: 1000px;
+}
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* 火漆印章立体质感 */
+.wax-seal {
+  background: radial-gradient(circle at 32% 28%, #e88e79 0%, #c95d4c 62%, #9e3f32 100%);
+  box-shadow:
+    0 5px 14px rgba(158, 63, 50, 0.36),
+    inset 0 2px 3px rgba(255, 224, 214, 0.45),
+    inset 0 -2px 4px rgba(88, 25, 18, 0.4);
+}
