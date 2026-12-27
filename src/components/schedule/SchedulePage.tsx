@@ -184,8 +184,8 @@ export const SchedulePage: React.FC = () => {
 
   const meProfile = config.profiles[currentRole];
   const ptProfile = config.profiles[partnerRole];
-  const meBlue = meProfile.themeColor === '#7CA5C8';
-  const ptBlue = ptProfile.themeColor === '#7CA5C8';
+  const meBlue = meProfile.themeColor === '#5A9BD5' || meProfile.themeColor === '#7CA5C8';
+  const ptBlue = ptProfile.themeColor === '#5A9BD5' || ptProfile.themeColor === '#7CA5C8';
 
   return (
     <div className="px-4 pt-3 pb-28 space-y-4">

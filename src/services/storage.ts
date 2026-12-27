@@ -2,6 +2,7 @@ import type {
   Anniversary,
   Appointment,
   AuthSession,
+  ChatMessage,
   CloudConfig,
   FoodItem,
   Letter,
@@ -13,6 +14,7 @@ import type {
 import {
   createInitialAnniversaries,
   createInitialAppointments,
+  createInitialChats,
   createInitialConfig,
   createInitialFoods,
   createInitialLetters,
@@ -28,6 +30,7 @@ export const STORAGE_KEYS = {
   deviceId: `${PREFIX}device_id`,
   cloud: `${PREFIX}cloud_cfg`,
   config: `${PREFIX}config`,
+  chats: `${PREFIX}chats`,
   moods: `${PREFIX}moods`,
   schedules: `${PREFIX}schedules`,
   appointments: `${PREFIX}appointments`,
@@ -51,7 +54,7 @@ function writeJSON<T>(key: string, value: T): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // 忽略空间配额限制
+    // 忽略配额限制
   }
 }
 
@@ -73,6 +76,7 @@ export function getOrCreateDeviceId(): string {
 export interface StoreSnapshot {
   auth: AuthSession;
   config: SpaceConfig;
+  chats: ChatMessage[];
   moods: MoodRecord[];
   schedules: ScheduleItem[];
   appointments: Appointment[];
@@ -99,6 +103,11 @@ export const storageService = {
   },
   loadAll(): StoreSnapshot {
     const deviceId = getOrCreateDeviceId();
+    const rawFoods = readJSON<FoodItem[]>(STORAGE_KEYS.foods, createInitialFoods);
+    const normalizedFoods = rawFoods.map((f) => ({
+      ...f,
+      category: f.category || (f.tags?.some((t) => /奶茶|甜品|咖啡|果茶/.test(t)) ? 'drink' : 'food'),
+    }));
     return {
       auth: readJSON<AuthSession>(STORAGE_KEYS.auth, () => ({
         unlocked: false,
@@ -108,6 +117,7 @@ export const storageService = {
         deviceId,
       })),
       config: readJSON<SpaceConfig>(STORAGE_KEYS.config, createInitialConfig),
+      chats: readJSON<ChatMessage[]>(STORAGE_KEYS.chats, createInitialChats),
       moods: readJSON<MoodRecord[]>(STORAGE_KEYS.moods, createInitialMoods),
       schedules: readJSON<ScheduleItem[]>(STORAGE_KEYS.schedules, createInitialSchedules),
       appointments: readJSON<Appointment[]>(
@@ -115,7 +125,7 @@ export const storageService = {
         createInitialAppointments
       ),
       letters: readJSON<Letter[]>(STORAGE_KEYS.letters, createInitialLetters),
-      foods: readJSON<FoodItem[]>(STORAGE_KEYS.foods, createInitialFoods),
+      foods: normalizedFoods,
       anniversaries: readJSON<Anniversary[]>(
         STORAGE_KEYS.anniversaries,
         createInitialAnniversaries
@@ -125,6 +135,7 @@ export const storageService = {
   },
   saveAuth: (v: AuthSession) => writeJSON(STORAGE_KEYS.auth, v),
   saveConfig: (v: SpaceConfig) => writeJSON(STORAGE_KEYS.config, v),
+  saveChats: (v: ChatMessage[]) => writeJSON(STORAGE_KEYS.chats, v.slice(-150)),
   saveMoods: (v: MoodRecord[]) => writeJSON(STORAGE_KEYS.moods, v),
   saveSchedules: (v: ScheduleItem[]) => writeJSON(STORAGE_KEYS.schedules, v),
   saveAppointments: (v: Appointment[]) => writeJSON(STORAGE_KEYS.appointments, v),

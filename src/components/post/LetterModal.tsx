@@ -81,7 +81,7 @@ export const LetterComposeModal: React.FC<ComposeModalProps> = ({
     }, 1550);
     window.setTimeout(() => {
       onClose();
-      showToast(`信件已封好火漆，寄往 ${config.profiles[partnerRole].nickname} 的邮局`);
+      showToast(`信封已封好火漆，发送给 ${config.profiles[partnerRole].nickname} 啦`);
     }, 2350);
   };
 
@@ -212,10 +212,10 @@ export const LetterComposeModal: React.FC<ComposeModalProps> = ({
                 <button
                   type="button"
                   onClick={handleSend}
-                  className="w-full py-3.5 rounded-2xl bg-[#E88D72] text-white font-medium text-[15px] shadow-[0_10px_24px_rgba(232,141,114,0.34)] flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+                  className="w-full py-3.5 rounded-2xl bg-[#FF5E62] text-white font-semibold text-[15px] shadow-[0_10px_24px_rgba(255,94,98,0.3)] flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
                 >
                   <Send className="w-4 h-4" />
-                  折好信纸 · 盖火漆寄出
+                  折好信纸 · 盖火漆发送信封
                 </button>
               </div>
             ) : (
@@ -285,10 +285,10 @@ export const LetterComposeModal: React.FC<ComposeModalProps> = ({
                 >
                   {stage === 'fold' && '正在轻轻折起信纸…'}
                   {stage === 'seal' && '盖上专属火漆印章…'}
-                  {stage === 'done' && '信件已妥帖寄出 💌'}
+                  {stage === 'done' && '信封已妥帖发出 💌'}
                 </motion.p>
-                <p className="text-[12px] text-[#8A8279] mt-1.5">
-                  {config.profiles[partnerRole].nickname} 打开邮局时就能看到这封未读信封
+                <p className="text-[12px] text-[#8E8E93] mt-1.5">
+                  {config.profiles[partnerRole].nickname} 打开信封页就能破印拆封阅读
                 </p>
               </div>
             )}
@@ -452,7 +452,8 @@ export const LetterReadModal: React.FC<ReadModalProps> = ({ letter, onClose }) =
 
                 {letter.replies.map((rep) => {
                   const repProfile = config.profiles[rep.author];
-                  const isBlue = repProfile.themeColor === '#7CA5C8';
+                  const isBlue =
+                    repProfile.themeColor === '#5A9BD5' || repProfile.themeColor === '#7CA5C8';
                   return (
                     <div
                       key={rep.id}

@@ -383,7 +383,7 @@ export const HomePage: React.FC = () => {
         <motion.button
           type="button"
           whileTap={{ scale: 0.98 }}
-          onClick={() => setActiveTab('post')}
+          onClick={() => setActiveTab('envelope')}
           className="w-full rounded-[22px] bg-[#FDF1ED] border border-[#F5D4C8] px-4 py-3 flex items-center justify-between text-left shadow-[0_6px_18px_rgba(232,141,114,0.12)]"
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -409,7 +409,7 @@ export const HomePage: React.FC = () => {
           <h2 className="text-[14px] font-semibold text-[#2D2A26]">今日心情气泡</h2>
           <button
             type="button"
-            onClick={() => setActiveTab('post')}
+            onClick={() => setActiveTab('envelope')}
             className="text-[12px] text-[#8A8279] flex items-center gap-0.5 hover:text-[#E88D72]"
           >
             去邮局打卡
@@ -428,7 +428,7 @@ export const HomePage: React.FC = () => {
               <button
                 key={profile.role}
                 type="button"
-                onClick={() => setActiveTab('post')}
+                onClick={() => setActiveTab('envelope')}
                 className="warm-card rounded-[22px] p-3.5 text-left flex flex-col gap-2 active:scale-[0.98] transition-transform"
               >
                 <div className="flex items-center justify-between">

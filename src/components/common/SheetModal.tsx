@@ -56,28 +56,28 @@ export const SheetModal: React.FC<SheetModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '100%', opacity: 0.85 }}
             transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-            className={`relative z-10 w-full ${maxHeightClass} bg-[#FAF8F5] rounded-t-[28px] border-t border-[#EFEAE2] shadow-[0_-12px_40px_rgba(45,42,38,0.12)] flex flex-col overflow-hidden`}
+            className={`relative z-10 w-full ${maxHeightClass} bg-[#F2F2F7] rounded-t-[30px] border-t border-white/80 shadow-[0_-16px_44px_rgba(0,0,0,0.16)] flex flex-col overflow-hidden`}
           >
             <div className="flex justify-center pt-2.5 pb-1 shrink-0">
-              <div className="w-10 h-1 rounded-full bg-[#DDD5C9]" />
+              <div className="w-10 h-1 rounded-full bg-black/15" />
             </div>
             {(title || subtitle) && (
-              <div className="flex items-start justify-between px-5 pt-1 pb-3 border-b border-[#EFEAE2]/80 shrink-0">
+              <div className="flex items-start justify-between px-5 pt-1 pb-3 border-b border-black/[0.06] shrink-0">
                 <div>
                   {title && (
-                    <h3 className="text-[17px] font-semibold text-[#2D2A26] tracking-tight">
+                    <h3 className="text-[17px] font-semibold text-[#1C1C1E] tracking-tight">
                       {title}
                     </h3>
                   )}
                   {subtitle && (
-                    <p className="text-[12px] text-[#8A8279] mt-0.5">{subtitle}</p>
+                    <p className="text-[12px] text-[#8E8E93] mt-0.5">{subtitle}</p>
                   )}
                 </div>
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="关闭"
-                  className="w-8 h-8 rounded-full bg-white border border-[#EFEAE2] flex items-center justify-center text-[#8A8279] active:scale-90 transition-transform"
+                  className="w-8 h-8 rounded-full bg-black/[0.06] flex items-center justify-center text-[#636366] active:scale-90 transition-transform"
                 >
                   <X className="w-4 h-4" />
                 </button>

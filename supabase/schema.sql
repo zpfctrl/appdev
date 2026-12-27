@@ -1,5 +1,5 @@
 -- =====================================================================
--- 拾光小窝 · 双人专属情侣 App 数据库与实时同步初始化脚本 (100% 幂等可重复运行)
+-- 拾光小窝 v2.0 · 双人专属情侣 App 全量数据库与实时同步脚本 (100% 幂等可重复运行)
 -- 使用方式：打开 Supabase 控制台 -> SQL Editor -> New Query -> 全选粘贴并点击 Run
 -- =====================================================================
 
@@ -14,11 +14,30 @@ create table if not exists public.couple_spaces (
   profiles jsonb not null default '{}'::jsonb,
   last_poke jsonb,
   peace_rules jsonb not null default '[]'::jsonb,
+  daily_answers jsonb not null default '{}'::jsonb,
+  care_cycle jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
--- 2. 每日心情打卡表
+-- 兼容从 v1 平滑升级：幂等补齐新列
+alter table public.couple_spaces add column if not exists daily_answers jsonb not null default '{}'::jsonb;
+alter table public.couple_spaces add column if not exists care_cycle jsonb;
+
+-- 2. 实时聊天消息表 (v2 新增：文字/图片/视频/语音/位置/通话记录)
+create table if not exists public.chat_messages (
+  id text primary key,
+  space_id uuid not null references public.couple_spaces(id) on delete cascade,
+  sender_slot text not null,
+  msg_type text not null default 'text',
+  content text not null default '',
+  media_url text,
+  metadata jsonb not null default '{}'::jsonb,
+  is_read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- 3. 每日心情打卡表
 create table if not exists public.mood_records (
   id text primary key,
   space_id uuid not null references public.couple_spaces(id) on delete cascade,
@@ -30,7 +49,7 @@ create table if not exists public.mood_records (
   unique (space_id, date, author_slot)
 );
 
--- 3. 双人课表与临时忙碌日程表
+-- 4. 双人课表与临时忙碌日程表
 create table if not exists public.schedule_items (
   id text primary key,
   space_id uuid not null references public.couple_spaces(id) on delete cascade,
@@ -45,7 +64,7 @@ create table if not exists public.schedule_items (
   created_at timestamptz not null default now()
 );
 
--- 4. 约会预约单表
+-- 5. 约会预约单表
 create table if not exists public.appointments (
   id text primary key,
   space_id uuid not null references public.couple_spaces(id) on delete cascade,
@@ -61,7 +80,7 @@ create table if not exists public.appointments (
   created_at timestamptz not null default now()
 );
 
--- 5. 邮局信件与信尾回信表
+-- 6. 信封信件与信尾回信表
 create table if not exists public.letters (
   id text primary key,
   space_id uuid not null references public.couple_spaces(id) on delete cascade,
@@ -76,11 +95,12 @@ create table if not exists public.letters (
   created_at timestamptz not null default now()
 );
 
--- 6. 今天吃什么专属美食库表
+-- 7. 今天吃什么专属美食与奶茶库表
 create table if not exists public.food_items (
   id text primary key,
   space_id uuid not null references public.couple_spaces(id) on delete cascade,
   name text not null,
+  category text not null default 'food',
   place text,
   tags jsonb not null default '[]'::jsonb,
   note text,
@@ -88,7 +108,10 @@ create table if not exists public.food_items (
   created_at timestamptz not null default now()
 );
 
--- 7. 纪念日表
+-- 兼容从 v1 平滑升级：幂等补齐美食/奶茶大类列
+alter table public.food_items add column if not exists category text not null default 'food';
+
+-- 8. 纪念日表
 create table if not exists public.anniversaries (
   id text primary key,
   space_id uuid not null references public.couple_spaces(id) on delete cascade,
@@ -101,7 +124,7 @@ create table if not exists public.anniversaries (
   created_at timestamptz not null default now()
 );
 
--- 8. 共同待办与回忆相册表
+-- 9. 共同待办与回忆相册表
 create table if not exists public.todo_items (
   id text primary key,
   space_id uuid not null references public.couple_spaces(id) on delete cascade,
@@ -117,6 +140,7 @@ create table if not exists public.todo_items (
 );
 
 -- 索引
+create index if not exists idx_chat_messages_space_time on public.chat_messages(space_id, created_at);
 create index if not exists idx_mood_records_space on public.mood_records(space_id);
 create index if not exists idx_schedule_items_space on public.schedule_items(space_id);
 create index if not exists idx_appointments_space on public.appointments(space_id);
@@ -125,13 +149,14 @@ create index if not exists idx_food_items_space on public.food_items(space_id);
 create index if not exists idx_anniversaries_space on public.anniversaries(space_id);
 create index if not exists idx_todo_items_space on public.todo_items(space_id);
 
--- 开启行级安全策略 (RLS) —— 适用于双人私有独立 Supabase 实例 + 专属暗号隔离
+-- 开启行级安全策略 (RLS) 与 replica identity full
 do $$
 declare
   tbl text;
 begin
   foreach tbl in array array[
     'couple_spaces',
+    'chat_messages',
     'mood_records',
     'schedule_items',
     'appointments',
@@ -151,13 +176,14 @@ begin
   end loop;
 end $$;
 
--- 开启全部 8 张表的 Supabase Realtime 实时同步广播
+-- 开启全部 9 张表的 Supabase Realtime 实时同步广播
 do $$
 declare
   tbl text;
 begin
   foreach tbl in array array[
     'couple_spaces',
+    'chat_messages',
     'mood_records',
     'schedule_items',
     'appointments',
@@ -179,7 +205,7 @@ begin
   end loop;
 end $$;
 
--- 创建头像与回忆照片公开存储桶 couple-media 及读写策略
+-- 创建头像、聊天音视频图片与回忆照片公开存储桶 couple-media 及读写策略
 insert into storage.buckets (id, name, public)
 values ('couple-media', 'couple-media', true)
 on conflict (id) do update set public = true;

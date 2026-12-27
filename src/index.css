@@ -1,36 +1,39 @@
 @import "tailwindcss";
 
 :root {
-  --bg-page: #faf8f5;
-  --bg-outer: #f1ece4;
+  /* Apple iOS 18 极简通透美学体系 */
+  --bg-page: #f2f2f7;
+  --bg-outer: #e5e5ea;
   --bg-card: #ffffff;
-  --border-warm: #efeae2;
-  --border-strong: #e3dbd0;
+  --border-subtle: rgba(60, 60, 67, 0.08);
+  --border-hairline: rgba(60, 60, 67, 0.12);
 
-  --accent-coral: #e88d72;
-  --accent-coral-soft: #fdf1ed;
-  --accent-coral-border: #f5d4c8;
+  /* 强调色与双人色 */
+  --accent-coral: #ff6b6b;
+  --accent-coral-deep: #e85858;
+  --accent-coral-soft: #fff1f0;
+  --accent-coral-border: #ffd6d3;
 
-  --me-blue: #7ca5c8;
-  --me-blue-soft: #eff5fa;
-  --me-blue-border: #d7e6f4;
+  --ios-blue: #007aff;
+  --me-blue: #5a9bd5;
+  --me-blue-soft: #eef6ff;
+  --me-blue-border: #cfe4fa;
 
-  --partner-pink: #e5989b;
-  --partner-pink-soft: #fcf1f2;
-  --partner-pink-border: #f5d8da;
+  --partner-pink: #ff758f;
+  --partner-pink-soft: #fff0f4;
+  --partner-pink-border: #ffd1dc;
 
-  --free-sage: #8fb996;
-  --free-sage-soft: #eff6f1;
-  --free-sage-border: #cee3d2;
+  --ios-green: #34c759;
+  --free-sage: #34c759;
+  --free-sage-soft: #edfbf0;
+  --free-sage-border: #c5f0cf;
 
-  --text-main: #2d2a26;
-  --text-sub: #8a8279;
-  --text-muted: #b3aba1;
+  --text-main: #1c1c1e;
+  --text-sub: #8e8e93;
+  --text-muted: #aeaeb2;
 
-  --shadow-card: 0 8px 28px -6px rgba(45, 42, 38, 0.055),
-    0 2px 8px -2px rgba(45, 42, 38, 0.028);
-  --shadow-float: 0 12px 34px -8px rgba(45, 42, 38, 0.11),
-    0 4px 12px -4px rgba(45, 42, 38, 0.05);
+  --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.036), 0 1px 2px rgba(0, 0, 0, 0.02);
+  --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.1), 0 2px 8px rgba(0, 0, 0, 0.04);
 }
 
 @layer base {
@@ -51,8 +54,8 @@
     touch-action: manipulation;
     background-color: var(--bg-outer);
     color: var(--text-main);
-    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC",
-      "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+      "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Microsoft YaHei UI", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -78,34 +81,49 @@
   }
 }
 
-/* 细腻奶油纸质感背景 */
-.paper-surface {
+/* Apple iOS 干净通透背景画布 */
+.paper-surface,
+.apple-surface {
   background-color: var(--bg-page);
-  background-image:
-    radial-gradient(rgba(190, 174, 152, 0.12) 0.7px, transparent 0.7px),
-    radial-gradient(rgba(232, 141, 114, 0.05) 1px, transparent 1px);
-  background-size: 20px 20px, 38px 38px;
-  background-position: 0 0, 10px 10px;
+  background-image: radial-gradient(
+      circle at 12% 0%,
+      rgba(255, 107, 107, 0.06) 0%,
+      transparent 44%
+    ),
+    radial-gradient(
+      circle at 90% 8%,
+      rgba(0, 122, 255, 0.05) 0%,
+      transparent 42%
+    );
 }
 
-/* 信纸横线纹理 */
+/* Apple 级毛玻璃 */
+.apple-glass {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  border-color: rgba(60, 60, 67, 0.08);
+}
+
+/* Apple 原生圆角白卡 */
+.warm-card,
+.apple-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+/* 信封横线信纸 */
 .letter-paper {
-  background-color: #fffdf9;
+  background-color: #fffefb;
   background-image: repeating-linear-gradient(
     to bottom,
     transparent 0px,
     transparent 31px,
-    rgba(227, 217, 203, 0.52) 31px,
-    rgba(227, 217, 203, 0.52) 32px
+    rgba(60, 60, 67, 0.07) 31px,
+    rgba(60, 60, 67, 0.07) 32px
   );
   background-position: 0 10px;
-}
-
-/* 通用治愈系白卡 */
-.warm-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-warm);
-  box-shadow: var(--shadow-card);
 }
 
 /* 隐藏滚动条 */
@@ -119,13 +137,13 @@
 
 /* 移动端安全区适配 */
 .safe-top {
-  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+  padding-top: max(env(safe-area-inset-top, 0px), 10px);
 }
 .safe-bottom {
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 14px);
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
 }
 
-/* 3D 翻牌工具类 */
+/* 3D 翻牌 */
 .perspective-1000 {
   perspective: 1000px;
 }
@@ -140,11 +158,11 @@
   transform: rotateY(180deg);
 }
 
-/* 火漆印章立体质感 */
+/* 立体火漆印章 */
 .wax-seal {
-  background: radial-gradient(circle at 32% 28%, #e88e79 0%, #c95d4c 62%, #9e3f32 100%);
+  background: radial-gradient(circle at 32% 28%, #ff8a80 0%, #e04f4f 62%, #b03030 100%);
   box-shadow:
-    0 5px 14px rgba(158, 63, 50, 0.36),
-    inset 0 2px 3px rgba(255, 224, 214, 0.45),
-    inset 0 -2px 4px rgba(88, 25, 18, 0.4);
+    0 6px 16px rgba(224, 79, 79, 0.34),
+    inset 0 2px 3px rgba(255, 232, 228, 0.5),
+    inset 0 -2px 4px rgba(100, 20, 20, 0.38);
 }

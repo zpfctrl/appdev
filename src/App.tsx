@@ -6,10 +6,10 @@ import { MobileShell } from './components/layout/MobileShell';
 import { TopHeader } from './components/layout/TopHeader';
 import { BottomTabBar } from './components/layout/BottomTabBar';
 import { SettingsSheet } from './components/layout/SettingsSheet';
-import { HomePage } from './components/home/HomePage';
-import { SchedulePage } from './components/schedule/SchedulePage';
+import { ChatPage } from './components/chat/ChatPage';
 import { PostOfficePage } from './components/post/PostOfficePage';
 import { ListPage } from './components/list/ListPage';
+import { SchedulePage } from './components/schedule/SchedulePage';
 
 export default function App() {
   const { auth, activeTab } = useApp();
@@ -21,19 +21,24 @@ export default function App() {
       ) : (
         <>
           <TopHeader />
-          <main className="flex-1 overflow-y-auto no-scrollbar relative">
+          <main
+            className={`flex-1 relative ${
+              activeTab === 'chat' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto no-scrollbar'
+            }`}
+          >
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.22, ease: 'easeOut' }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
+                className={activeTab === 'chat' ? 'h-full flex flex-col' : ''}
               >
-                {activeTab === 'home' && <HomePage />}
-                {activeTab === 'schedule' && <SchedulePage />}
-                {activeTab === 'post' && <PostOfficePage />}
+                {activeTab === 'chat' && <ChatPage />}
+                {activeTab === 'envelope' && <PostOfficePage />}
                 {activeTab === 'list' && <ListPage />}
+                {activeTab === 'schedule' && <SchedulePage />}
               </motion.div>
             </AnimatePresence>
           </main>

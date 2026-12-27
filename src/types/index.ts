@@ -1,7 +1,8 @@
-// 空间内固定双人席位：每台手机仅绑定其中一个席位，App 内无任何切角色按钮
+// 空间内固定双人席位：每台手机仅绑定其中一个席位
 export type RoleId = 'a' | 'b';
 
-export type TabKey = 'home' | 'schedule' | 'post' | 'list';
+// 按用户要求顺序：1.聊天(主页面) 2.信封(原邮局) 3.清单 4.预约
+export type TabKey = 'chat' | 'envelope' | 'list' | 'schedule';
 
 export interface PartnerStatus {
   emoji: string;
@@ -13,7 +14,7 @@ export interface PartnerProfile {
   role: RoleId;
   nickname: string;
   avatar: string;
-  themeColor: string; // '#7CA5C8' | '#E5989B'
+  themeColor: string; // '#5A9BD5' | '#FF758F' (兼容旧色 '#7CA5C8' | '#E5989B')
   status: PartnerStatus;
   bound?: boolean;
   deviceId?: string;
@@ -32,16 +33,74 @@ export interface PeaceRule {
   updatedAt: string;
 }
 
+// 每日一问双盲回答：{ "2026-12-27": { a?: string, b?: string } }
+export type DailyAnswerMap = Record<string, Partial<Record<RoleId, string>>>;
+
+// 经期温柔关怀配置
+export interface CareCycleConfig {
+  enabled: boolean;
+  ownerSlot: RoleId; // 记录生理期的这一方
+  lastStartDate: string; // YYYY-MM-DD
+  cycleDays: number; // 默认 28
+  durationDays: number; // 默认 5
+}
+
 export interface SpaceConfig {
-  id?: string; // 云端 couple_spaces.id
+  id?: string;
   spaceName: string;
   secretCode: string;
-  startDate: string; // YYYY-MM-DD
-  nextMeetDate?: string; // YYYY-MM-DD
+  startDate: string;
+  nextMeetDate?: string;
   nextMeetNote?: string;
   profiles: Record<RoleId, PartnerProfile>;
   lastPoke?: LastPoke;
   peaceRules: PeaceRule[];
+  dailyAnswers?: DailyAnswerMap;
+  careCycle?: CareCycleConfig;
+}
+
+// 实时聊天消息
+export type ChatMsgType =
+  | 'text'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'location'
+  | 'call'
+  | 'poke';
+
+export interface ChatLocationMeta {
+  lat: number;
+  lng: number;
+  address: string;
+  detail?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  sender: RoleId;
+  type: ChatMsgType;
+  content: string;
+  mediaUrl?: string;
+  metadata?: {
+    durationSec?: number;
+    location?: ChatLocationMeta;
+    callType?: 'audio' | 'video';
+    callStatus?: 'ended' | 'missed' | 'rejected' | 'cancelled';
+    mimeType?: string;
+  };
+  isRead: boolean;
+  createdAt: string;
+}
+
+// WebRTC 实时语音/视频通话信令
+export interface CallSignalPayload {
+  callId: string;
+  kind: 'offer' | 'answer' | 'ice' | 'hangup' | 'reject' | 'ringing';
+  callType: 'audio' | 'video';
+  fromSlot: RoleId;
+  sdp?: RTCSessionDescriptionInit;
+  candidate?: RTCIceCandidateInit;
 }
 
 export type MoodType =
@@ -65,7 +124,7 @@ export interface MoodMeta {
 
 export interface MoodRecord {
   id: string;
-  date: string; // YYYY-MM-DD
+  date: string;
   author: RoleId;
   mood: MoodType;
   note: string;
@@ -78,10 +137,10 @@ export interface ScheduleItem {
   title: string;
   location?: string;
   type: 'recurring' | 'temporary';
-  dayOfWeek?: number; // 1=周一 ... 7=周日
-  specificDate?: string; // YYYY-MM-DD
-  startTime: string; // HH:mm
-  endTime: string; // HH:mm
+  dayOfWeek?: number;
+  specificDate?: string;
+  startTime: string;
+  endTime: string;
 }
 
 export interface FreeSlot {
@@ -93,7 +152,7 @@ export interface FreeSlot {
 export interface Appointment {
   id: string;
   creator: RoleId;
-  date: string; // YYYY-MM-DD
+  date: string;
   startTime: string;
   endTime: string;
   location: string;
@@ -126,9 +185,12 @@ export interface Letter {
   replies: LetterReply[];
 }
 
+export type FoodCategory = 'food' | 'drink';
+
 export interface FoodItem {
   id: string;
   name: string;
+  category: FoodCategory; // 'food' 美食 | 'drink' 奶茶饮品
   place?: string;
   tags: string[];
   note?: string;
@@ -138,7 +200,7 @@ export interface FoodItem {
 export interface Anniversary {
   id: string;
   title: string;
-  date: string; // YYYY-MM-DD
+  date: string;
   calendarType: 'solar' | 'lunar';
   lunarNote?: string;
   countType: 'countdown' | 'countup';
@@ -149,7 +211,7 @@ export interface TodoItem {
   id: string;
   category: 'dated' | 'longterm';
   title: string;
-  targetDate?: string; // YYYY-MM-DD
+  targetDate?: string;
   completed: boolean;
   completedAt?: string;
   memoryPhoto?: string;

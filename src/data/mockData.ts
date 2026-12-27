@@ -1,6 +1,7 @@
 import type {
   Anniversary,
   Appointment,
+  ChatMessage,
   FoodItem,
   Letter,
   MoodMeta,
@@ -13,35 +14,36 @@ import type {
   TodoItem,
 } from '../types';
 import { addDays, formatDateISO, getDayOfWeek1to7, getTodayISO } from '../utils/date';
+import { buildPresetFoodItems, DRINK_SUB_TAGS, FOOD_SUB_TAGS } from './foodCatalog';
 
 export const MOOD_LIST: MoodMeta[] = [
-  { type: 'happy', label: '开心', emoji: '😊', color: '#E88D72', bg: '#FDF1ED' },
-  { type: 'calm', label: '平静', emoji: '🍃', color: '#8FB996', bg: '#EFF6F1' },
-  { type: 'miss', label: '想你', emoji: '🥰', color: '#E5989B', bg: '#FCF1F2' },
-  { type: 'expect', label: '期待', emoji: '✨', color: '#D4A55F', bg: '#FBF5E8' },
-  { type: 'tired', label: '疲惫', emoji: '😮‍💨', color: '#9BA0A8', bg: '#F2F3F5' },
+  { type: 'happy', label: '开心', emoji: '😊', color: '#FF6B6B', bg: '#FFF1F0' },
+  { type: 'calm', label: '平静', emoji: '🍃', color: '#34C759', bg: '#EDFBF0' },
+  { type: 'miss', label: '想你', emoji: '🥰', color: '#FF758F', bg: '#FFF0F4' },
+  { type: 'expect', label: '期待', emoji: '✨', color: '#FF9500', bg: '#FFF7E8' },
+  { type: 'tired', label: '疲惫', emoji: '😮‍💨', color: '#8E8E93', bg: '#F2F2F7' },
   {
     type: 'wronged',
     label: '委屈',
     emoji: '🥺',
-    color: '#7CA5C8',
-    bg: '#EFF5FA',
+    color: '#007AFF',
+    bg: '#EEF6FF',
     isNegative: true,
   },
   {
     type: 'angry',
     label: '生气',
     emoji: '😤',
-    color: '#D67B71',
-    bg: '#FDEEEB',
+    color: '#FF3B30',
+    bg: '#FFEFEE',
     isNegative: true,
   },
   {
     type: 'sad',
     label: '难过',
     emoji: '🌧️',
-    color: '#889BB0',
-    bg: '#EEF2F6',
+    color: '#5856D6',
+    bg: '#F2F1FF',
     isNegative: true,
   },
 ];
@@ -64,16 +66,7 @@ export const STATUS_PRESETS = [
 
 export const AVATAR_PRESETS = ['🧸', '🌻', '🐱', '🐰', '🦊', '🐻', '🍑', '☁️', '🌙', '🍓'];
 
-export const FOOD_TAGS = [
-  '校内食堂',
-  '外卖',
-  '聚餐',
-  '夜宵',
-  '清淡',
-  '重口',
-  '面食粉类',
-  '甜品奶茶',
-];
+export const FOOD_TAGS = [...FOOD_SUB_TAGS, ...DRINK_SUB_TAGS];
 
 export const CLASS_PRESETS = [
   { label: '第1-2节', startTime: '08:00', endTime: '09:40' },
@@ -86,12 +79,12 @@ export const CLASS_PRESETS = [
 export const DEFAULT_PEACE_RULES: PeaceRule[] = [
   {
     id: 'rule-1',
-    content: '再生气也不隔夜冷战，当面说不出口就去邮局写一张和解小纸条。',
+    content: '再生气也不隔夜冷战，当面说不出口就发一封和解小信封。',
     updatedAt: new Date().toISOString(),
   },
   {
     id: 'rule-2',
-    content: '吵架不翻旧账、不说伤人的气话，先抱一下或者发个小表情再讲道理。',
+    content: '吵架不翻旧账、不说伤人的气话，先抱一下或者发个表情再慢慢讲。',
     updatedAt: new Date().toISOString(),
   },
   {
@@ -120,30 +113,16 @@ function makeIllustrationDataUrl(
       </linearGradient>
     </defs>
     <rect width="600" height="360" fill="url(#g)" />
-    <circle cx="490" cy="70" r="85" fill="#ffffff" fill-opacity="0.28" />
-    <circle cx="110" cy="300" r="110" fill="#ffffff" fill-opacity="0.22" />
+    <circle cx="490" cy="70" r="85" fill="#ffffff" fill-opacity="0.32" />
+    <circle cx="110" cy="300" r="110" fill="#ffffff" fill-opacity="0.24" />
     <text x="300" y="168" font-size="76" text-anchor="middle" dominant-baseline="middle">${emoji}</text>
-    <text x="300" y="250" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="24" fill="#5A4F46" text-anchor="middle" opacity="0.88">${title}</text>
+    <text x="300" y="250" font-family="-apple-system, PingFang SC, sans-serif" font-size="24" fill="#3A3A3C" text-anchor="middle" opacity="0.88">${title}</text>
   </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
 export function createCleanStarterFoods(slot: RoleId): FoodItem[] {
-  const base = [
-    { name: '暖灯柚子盐拉面', place: '街角小店', tags: ['聚餐', '面食粉类', '清淡'], note: '热乎乎的汤底超治愈' },
-    { name: '麻辣香锅', place: '食堂 / 外卖', tags: ['校内食堂', '重口'], note: '加一份年糕和藕片' },
-    { name: '日式番茄寿喜烧', place: '商业街', tags: ['聚餐', '清淡'], note: '晚上一起吃很暖胃' },
-    { name: '鲜虾砂锅粥', place: '老字号夜宵', tags: ['夜宵', '清淡'], note: '两人一锅刚刚好' },
-    { name: '烤冷面加肠加蛋', place: '夜市摊', tags: ['夜宵', '重口'], note: '刷多一点番茄甜辣酱' },
-    { name: '滑蛋牛肉饭', place: '校内食堂', tags: ['校内食堂', '清淡'], note: '出餐快赶课首选' },
-    { name: '贵州酸汤肥牛粉', place: '外卖优选', tags: ['外卖', '面食粉类', '重口'], note: '酸辣开胃' },
-    { name: '烤栗子奶茶 + 舒芙蕾', place: '茶饮甜品铺', tags: ['甜品奶茶', '外卖'], note: '半糖去冰加麻薯' },
-  ];
-  return base.map((item, idx) => ({
-    id: `food-init-${Date.now()}-${idx}`,
-    ...item,
-    addedBy: slot,
-  }));
+  return buildPresetFoodItems(slot);
 }
 
 export function createInitialConfig(): SpaceConfig {
@@ -160,7 +139,7 @@ export function createInitialConfig(): SpaceConfig {
         role: 'a',
         nickname: '阿泽',
         avatar: '🧸',
-        themeColor: '#7CA5C8',
+        themeColor: '#5A9BD5',
         bound: true,
         status: {
           emoji: '☕',
@@ -172,7 +151,7 @@ export function createInitialConfig(): SpaceConfig {
         role: 'b',
         nickname: '小葵',
         avatar: '🌻',
-        themeColor: '#E5989B',
+        themeColor: '#FF758F',
         bound: true,
         status: {
           emoji: '💭',
@@ -188,7 +167,21 @@ export function createInitialConfig(): SpaceConfig {
       timestamp: new Date(Date.now() - 25 * 60000).toISOString(),
     },
     peaceRules: DEFAULT_PEACE_RULES,
+    dailyAnswers: {},
   };
+}
+
+export function createInitialChats(): ChatMessage[] {
+  return [
+    {
+      id: 'chat-welcome-1',
+      sender: 'b',
+      type: 'text',
+      content: '欢迎来到只属于我们两个人的私密聊天室 ✨ 可以发消息、照片、视频、语音、定位，还能直接语音/视频通话哦！',
+      isRead: true,
+      createdAt: new Date(Date.now() - 12 * 60000).toISOString(),
+    },
+  ];
 }
 
 export function createInitialMoods(): MoodRecord[] {
@@ -201,7 +194,7 @@ export function createInitialMoods(): MoodRecord[] {
       date: today,
       author: 'b',
       mood: 'miss',
-      note: '下午没课啦，有点想喝校门口那杯热栗子奶茶，顺便一起逛操场吗？',
+      note: '下午没课啦，有点想喝伯牙绝弦，顺便一起逛操场吗？',
       createdAt: new Date(Date.now() - 2 * 3600000).toISOString(),
     },
     {
@@ -217,7 +210,7 @@ export function createInitialMoods(): MoodRecord[] {
       date: d(-1),
       author: 'a',
       mood: 'happy',
-      note: '一起吃了新开的寿喜烧，汤底很暖胃。',
+      note: '一起吃了寿喜烧，汤底很暖胃。',
       createdAt: new Date(Date.now() - 86400000).toISOString(),
     },
     {
@@ -227,14 +220,6 @@ export function createInitialMoods(): MoodRecord[] {
       mood: 'happy',
       note: '今天被你夸新围巾好看，开心了一整天。',
       createdAt: new Date(Date.now() - 86000000).toISOString(),
-    },
-    {
-      id: 'm-3',
-      date: d(-4),
-      author: 'b',
-      mood: 'wronged',
-      note: '昨晚有点小情绪，还好写纸条聊完就抱好了。',
-      createdAt: new Date(Date.now() - 4 * 86400000).toISOString(),
     },
   ];
 }
@@ -347,33 +332,12 @@ export function createInitialLetters(): Letter[] {
       to: 'a',
       type: 'whisper',
       moodTag: 'miss',
-      title: '偷偷藏在邮局里的一张小纸条',
+      title: '偷偷藏在信封里的一张小纸条',
       content:
-        '今天路过奶茶店门口，闻到烤栗子的味道，突然就特别想你。\n\n前几天赶作业有点忙，我们好像好久没有慢悠悠地手牵手散步了。今晚风不大的话，要不要去操场走五圈，顺便听我跟你讲一个超好玩的小八卦？\n\n谢谢你每次都会认真听我碎碎念，有你在身边觉得很安心。',
+        '今天路过奶茶店门口，闻到烤栗子的味道，突然就特别想你。\n\n今晚风不大的话，要不要一起去操场散步，听我跟你讲一个超好玩的小八卦？\n\n谢谢你每次都会认真听我碎碎念，有你在身边觉得很安心。',
       isRead: false,
       createdAt: new Date(Date.now() - 55 * 60000).toISOString(),
       replies: [],
-    },
-    {
-      id: 'l-archive',
-      from: 'b',
-      to: 'a',
-      type: 'reconcile',
-      moodTag: 'wronged',
-      title: '关于昨晚那个小小误会',
-      content:
-        '昨晚其实不是真的生气啦，就是发消息等了挺久有点小委屈，怕打扰你忙又不敢一直催。\n\n现在睡一觉想明白啦，下次你如果忙得顾不上看手机，提前跟我说一声，我就完全不会胡思乱想啦。',
-      isRead: true,
-      createdAt: new Date(Date.now() - 4 * 86400000).toISOString(),
-      replies: [
-        {
-          id: 'r-1',
-          author: 'a',
-          content:
-            '对不起让你等久了，以后开始专注之前一定先发个小表情报备！今天请你吃双倍份的杨枝甘露赔罪～',
-          createdAt: new Date(Date.now() - 4 * 86400000 + 25 * 60000).toISOString(),
-        },
-      ],
     },
   ];
 }
@@ -448,7 +412,7 @@ export function createInitialTodos(): TodoItem[] {
       title: '雨天撑同一把伞踩水洼去喝热可可',
       completed: true,
       completedAt: formatDateISO(addDays(now, -9)),
-      memoryPhoto: makeIllustrationDataUrl('#DCE8F2', '#F7E7DF', '雨天热可可', '☔'),
+      memoryPhoto: makeIllustrationDataUrl('#DCE8F2', '#FFE8EA', '雨天热可可', '☔'),
       memoryNote: '半边肩膀都湿了，但捧着热杯子笑得特别傻，超级难忘。',
       createdBy: 'b',
     },

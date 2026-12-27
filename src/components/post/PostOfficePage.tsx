@@ -271,9 +271,9 @@ export const PostOfficePage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleOpenCompose('reconcile', selectedMood)}
-                    className="flex-1 py-2 rounded-xl bg-[#7CA5C8] text-white text-[11.5px] font-medium shadow-sm active:scale-95 transition-transform"
+                    className="flex-1 py-2 rounded-xl bg-[#007AFF] text-white text-[11.5px] font-semibold shadow-sm active:scale-95 transition-transform"
                   >
-                    带着心情去写信
+                    发送和解信封
                   </button>
                 </div>
               </div>
@@ -497,31 +497,31 @@ export const PostOfficePage: React.FC = () => {
         </AnimatePresence>
       </section>
 
-      {/* 常驻写信入口 */}
+      {/* 常驻发送信封入口 */}
       <button
         type="button"
         onClick={() => handleOpenCompose('whisper')}
-        className="w-full py-3.5 rounded-[22px] bg-[#E88D72] text-white font-medium text-[15px] shadow-[0_10px_24px_rgba(232,141,114,0.3)] flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+        className="w-full py-3.5 rounded-[22px] bg-[#FF5E62] text-white font-semibold text-[15px] shadow-[0_10px_24px_rgba(255,94,98,0.28)] flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
       >
         <Feather className="w-4 h-4" />
-        给 {ptProfile.nickname} 写一封信
+        给 {ptProfile.nickname} 发送信封
       </button>
 
-      {/* 双人书信档案 */}
+      {/* 双人信封档案 */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-1.5">
-            <MessageCircleHeart className="w-4 h-4 text-[#E88D72]" />
-            <h2 className="text-[14px] font-semibold text-[#2D2A26]">
-              双人书信档案 ({archiveLetters.length})
+            <MessageCircleHeart className="w-4 h-4 text-[#FF5E62]" />
+            <h2 className="text-[14px] font-semibold text-[#1C1C1E]">
+              双人信封档案 ({archiveLetters.length})
             </h2>
           </div>
-          <span className="text-[11px] text-[#8A8279]">每封信都能回信留档</span>
+          <span className="text-[11px] text-[#8E8E93]">每封信都能回信留档</span>
         </div>
 
         {archiveLetters.length === 0 ? (
-          <div className="warm-card rounded-2xl p-5 text-center text-[12px] text-[#8A8279]">
-            邮局还是空的，给 TA 寄出你们的第一封火漆信吧 💌
+          <div className="apple-card rounded-2xl p-5 text-center text-[12px] text-[#8E8E93]">
+            还没有信封记录，给 TA 发送你们的第一枚火漆信封吧 💌
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -603,7 +603,7 @@ export const PostOfficePage: React.FC = () => {
         open={ruleModalOpen}
         onClose={() => setRuleModalOpen(false)}
         title="添一条我们的和解公约"
-        subtitle="双方共同遵守的小守则，同步展示在两台手机邮局里"
+        subtitle="双方共同遵守的小守则，同步展示在两台手机的信封页里"
       >
         <form onSubmit={handleAddPeaceRule} className="space-y-3.5">
           <textarea

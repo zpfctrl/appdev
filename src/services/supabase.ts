@@ -2,7 +2,12 @@ import { createClient, type RealtimeChannel, type SupabaseClient } from '@supaba
 import type {
   Anniversary,
   Appointment,
+  CallSignalPayload,
+  CareCycleConfig,
+  ChatMessage,
   CloudConfig,
+  DailyAnswerMap,
+  FoodCategory,
   FoodItem,
   Letter,
   MoodRecord,
@@ -20,8 +25,7 @@ import { storageService } from './storage';
 let cachedClient: SupabaseClient | null = null;
 let cachedKeySignature = '';
 
-// 内置安全公开客户端连接配置（仅 Publishable Key，绝不含 Secret Key），
-// 让免配 Secrets 打包出的 APK 与线上页面开箱即连云端
+// 内置安全公开客户端连接配置（仅 Publishable Key，绝不含 Secret Key）
 const DEFAULT_PUBLIC_CLOUD: CloudConfig = {
   url: 'https://nanvqrbdbevnemrnmyex.supabase.co',
   anonKey: 'sb_publishable_Uo4jxTRroAhRlaSqZXwupw_x9mIoPYP',
@@ -57,7 +61,7 @@ export function getSupabaseClient(): SupabaseClient | null {
   }
   cachedClient = createClient(cfg.url, cfg.anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
-    realtime: { params: { eventsPerSecond: 10 } },
+    realtime: { params: { eventsPerSecond: 20 } },
   });
   cachedKeySignature = sig;
   return cachedClient;
@@ -69,18 +73,23 @@ export function saveCloudConfig(cfg: CloudConfig | null) {
   cachedKeySignature = '';
 }
 
+function isMissingTableError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST205' ||
+    err.code === '42P01' ||
+    Boolean(err.message?.includes('Could not find the table')) ||
+    Boolean(err.message?.includes('relation'))
+  );
+}
+
 export async function testCloudConnection(): Promise<{ ok: boolean; message: string }> {
   const client = getSupabaseClient();
-  if (!client) return { ok: false, message: '尚未填写 Supabase URL 与 Anon Key' };
+  if (!client) return { ok: false, message: '尚未填写 Supabase URL 与 Publishable Key' };
   try {
     const { error } = await client.from('couple_spaces').select('id').limit(1);
     if (error) {
-      if (
-        error.code === 'PGRST205' ||
-        error.code === '42P01' ||
-        error.message.includes('Could not find the table') ||
-        error.message.includes('relation')
-      ) {
+      if (isMissingTableError(error)) {
         return {
           ok: false,
           message:
@@ -108,6 +117,8 @@ export interface SpaceRow {
   profiles: Record<RoleId, PartnerProfile>;
   last_poke?: SpaceConfig['lastPoke'] | null;
   peace_rules?: PeaceRule[] | null;
+  daily_answers?: DailyAnswerMap | null;
+  care_cycle?: CareCycleConfig | null;
 }
 
 function mapSpaceRow(row: SpaceRow): SpaceConfig {
@@ -115,7 +126,7 @@ function mapSpaceRow(row: SpaceRow): SpaceConfig {
     role: 'a',
     nickname: '成员A',
     avatar: '🧸',
-    themeColor: '#7CA5C8',
+    themeColor: '#5A9BD5',
     bound: false,
     status: { emoji: '✨', label: '在线中', updatedAt: new Date().toISOString() },
   };
@@ -123,7 +134,7 @@ function mapSpaceRow(row: SpaceRow): SpaceConfig {
     role: 'b',
     nickname: '等待TA加入',
     avatar: '🌻',
-    themeColor: '#E5989B',
+    themeColor: '#FF758F',
     bound: false,
     status: { emoji: '💭', label: '待连线', updatedAt: new Date().toISOString() },
   };
@@ -143,6 +154,8 @@ function mapSpaceRow(row: SpaceRow): SpaceConfig {
       Array.isArray(row.peace_rules) && row.peace_rules.length > 0
         ? row.peace_rules
         : DEFAULT_PEACE_RULES,
+    dailyAnswers: row.daily_answers && typeof row.daily_answers === 'object' ? row.daily_answers : {},
+    careCycle: row.care_cycle || undefined,
   };
 }
 
@@ -155,12 +168,7 @@ export async function findSpaceByCode(secretCode: string): Promise<SpaceConfig |
     .eq('secret_code', secretCode.trim())
     .maybeSingle();
   if (error) {
-    if (
-      error.code === 'PGRST205' ||
-      error.code === '42P01' ||
-      error.message.includes('Could not find the table') ||
-      error.message.includes('relation')
-    ) {
+    if (isMissingTableError(error)) {
       throw new Error(
         '云端服务器已连通！请先在 Supabase 控制台 SQL Editor 粘贴运行 supabase/schema.sql 建表'
       );
@@ -182,7 +190,8 @@ export async function createCloudSpace(params: {
   const client = getSupabaseClient();
   if (!client) throw new Error('尚未连接云端');
   const now = new Date().toISOString();
-  const partnerColor = params.themeColor === '#7CA5C8' ? '#E5989B' : '#7CA5C8';
+  const isBlue = params.themeColor === '#5A9BD5' || params.themeColor === '#7CA5C8';
+  const partnerColor = isBlue ? '#FF758F' : '#5A9BD5';
   const profiles: Record<RoleId, PartnerProfile> = {
     a: {
       role: 'a',
@@ -214,35 +223,13 @@ export async function createCloudSpace(params: {
     })
     .select('*')
     .single();
-  if (error) {
-    if (
-      error.code === 'PGRST205' ||
-      error.code === '42P01' ||
-      error.message.includes('Could not find the table') ||
-      error.message.includes('relation')
-    ) {
-      throw new Error(
-        '云端服务器已连通！请先在 Supabase 控制台 SQL Editor 粘贴运行 supabase/schema.sql 建表'
-      );
-    }
-    throw new Error(error.message);
-  }
+  if (error) throw new Error(error.message);
 
   const created = mapSpaceRow(data as SpaceRow);
 
-  // 为真实新空间初始化实用美食库（保持心情/书信/课表干净空白等待两人真实书写）
+  // 初始化 100 道美食与奶茶分类库
   const starterFoods = createCleanStarterFoods('a');
-  await client.from('food_items').insert(
-    starterFoods.map((f) => ({
-      id: f.id,
-      space_id: created.id,
-      name: f.name,
-      place: f.place || null,
-      tags: f.tags,
-      note: f.note || null,
-      added_by_slot: f.addedBy,
-    }))
-  );
+  await batchInsertFoodsRemote(created.id!, starterFoods);
 
   return created;
 }
@@ -282,24 +269,14 @@ export async function joinCloudSpace(params: {
     .eq('id', params.space.id)
     .select('*')
     .single();
-  if (error) {
-    if (
-      error.code === 'PGRST205' ||
-      error.code === '42P01' ||
-      error.message.includes('Could not find the table') ||
-      error.message.includes('relation')
-    ) {
-      throw new Error(
-        '云端服务器已连通！请先在 Supabase 控制台 SQL Editor 粘贴运行 supabase/schema.sql 建表'
-      );
-    }
-    throw new Error(error.message);
-  }
+  if (error) throw new Error(error.message);
   return mapSpaceRow(data as SpaceRow);
 }
 
 export interface FullSpaceBundle {
   config: SpaceConfig;
+  chats: ChatMessage[];
+  chatTableMissing: boolean;
   moods: MoodRecord[];
   schedules: ScheduleItem[];
   appointments: Appointment[];
@@ -309,26 +286,73 @@ export interface FullSpaceBundle {
   todos: TodoItem[];
 }
 
+function inferCategory(row: { category?: string | null; tags?: unknown }): FoodCategory {
+  if (row.category === 'drink' || row.category === 'food') return row.category;
+  const tags = Array.isArray(row.tags) ? (row.tags as string[]) : [];
+  return tags.some((t) => /奶茶|甜品|咖啡|果茶/.test(t)) ? 'drink' : 'food';
+}
+
 export async function fetchFullSpaceBundle(spaceId: string): Promise<FullSpaceBundle | null> {
   const client = getSupabaseClient();
   if (!client) return null;
 
-  const [spaceRes, moodRes, schRes, aptRes, ltrRes, foodRes, annRes, todoRes] =
+  const [spaceRes, chatRes, moodRes, schRes, aptRes, ltrRes, foodRes, annRes, todoRes] =
     await Promise.all([
       client.from('couple_spaces').select('*').eq('id', spaceId).maybeSingle(),
-      client.from('mood_records').select('*').eq('space_id', spaceId).order('created_at', { ascending: false }),
+      client
+        .from('chat_messages')
+        .select('*')
+        .eq('space_id', spaceId)
+        .order('created_at', { ascending: true })
+        .limit(200),
+      client
+        .from('mood_records')
+        .select('*')
+        .eq('space_id', spaceId)
+        .order('created_at', { ascending: false }),
       client.from('schedule_items').select('*').eq('space_id', spaceId),
-      client.from('appointments').select('*').eq('space_id', spaceId).order('created_at', { ascending: false }),
-      client.from('letters').select('*').eq('space_id', spaceId).order('created_at', { ascending: false }),
-      client.from('food_items').select('*').eq('space_id', spaceId).order('created_at', { ascending: false }),
+      client
+        .from('appointments')
+        .select('*')
+        .eq('space_id', spaceId)
+        .order('created_at', { ascending: false }),
+      client
+        .from('letters')
+        .select('*')
+        .eq('space_id', spaceId)
+        .order('created_at', { ascending: false }),
+      client
+        .from('food_items')
+        .select('*')
+        .eq('space_id', spaceId)
+        .order('created_at', { ascending: false }),
       client.from('anniversaries').select('*').eq('space_id', spaceId),
-      client.from('todo_items').select('*').eq('space_id', spaceId).order('created_at', { ascending: false }),
+      client
+        .from('todo_items')
+        .select('*')
+        .eq('space_id', spaceId)
+        .order('created_at', { ascending: false }),
     ]);
 
   if (!spaceRes.data) return null;
 
+  const chatTableMissing = Boolean(chatRes.error && isMissingTableError(chatRes.error));
+
   return {
     config: mapSpaceRow(spaceRes.data as SpaceRow),
+    chatTableMissing,
+    chats: chatTableMissing
+      ? []
+      : (chatRes.data || []).map((r) => ({
+          id: r.id,
+          sender: r.sender_slot as RoleId,
+          type: r.msg_type,
+          content: r.content || '',
+          mediaUrl: r.media_url || undefined,
+          metadata: r.metadata || {},
+          isRead: Boolean(r.is_read),
+          createdAt: r.created_at,
+        })),
     moods: (moodRes.data || []).map((r) => ({
       id: r.id,
       date: r.date,
@@ -376,6 +400,7 @@ export async function fetchFullSpaceBundle(spaceId: string): Promise<FullSpaceBu
     foods: (foodRes.data || []).map((r) => ({
       id: r.id,
       name: r.name,
+      category: inferCategory(r),
       place: r.place || undefined,
       tags: Array.isArray(r.tags) ? r.tags : [],
       note: r.note || undefined,
@@ -404,26 +429,93 @@ export async function fetchFullSpaceBundle(spaceId: string): Promise<FullSpaceBu
   };
 }
 
-// ---------- 云端增删改 ----------
-export async function syncSpaceConfigRemote(spaceId: string, config: SpaceConfig) {
+// ---------- 云端同步更新（返回明确结果不吞错） ----------
+export async function syncSpaceConfigRemote(
+  spaceId: string,
+  config: SpaceConfig
+): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client || spaceId === 'local-space') return { ok: true };
+
+  const basePayload = {
+    secret_code: config.secretCode,
+    space_name: config.spaceName,
+    start_date: config.startDate,
+    next_meet_date: config.nextMeetDate || null,
+    next_meet_note: config.nextMeetNote || null,
+    profiles: config.profiles,
+    last_poke: config.lastPoke || null,
+    peace_rules: config.peaceRules || [],
+    updated_at: new Date().toISOString(),
+  };
+
+  // 先尝试写入包含 v2 新字段的完整载荷；如果用户还没执行 v2 SQL 补齐新列，自动降级只写基础列确保个人资料 100% 保存成功！
+  const { error } = await client
+    .from('couple_spaces')
+    .update({
+      ...basePayload,
+      daily_answers: config.dailyAnswers || {},
+      care_cycle: config.careCycle || null,
+    })
+    .eq('id', spaceId);
+
+  if (error) {
+    if (error.message?.includes('column') || error.code === 'PGRST204') {
+      const retry = await client.from('couple_spaces').update(basePayload).eq('id', spaceId);
+      if (retry.error) return { ok: false, error: retry.error.message };
+      return { ok: true };
+    }
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+// ---------- 聊天消息云端 CRUD ----------
+export async function insertChatMessageRemote(
+  spaceId: string,
+  msg: ChatMessage
+): Promise<{ ok: boolean; missingTable?: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client || spaceId === 'local-space') return { ok: true };
+  const { error } = await client.from('chat_messages').insert({
+    id: msg.id,
+    space_id: spaceId,
+    sender_slot: msg.sender,
+    msg_type: msg.type,
+    content: msg.content,
+    media_url: msg.mediaUrl || null,
+    metadata: msg.metadata || {},
+    is_read: msg.isRead,
+    created_at: msg.createdAt,
+  });
+  if (error) {
+    return {
+      ok: false,
+      missingTable: isMissingTableError(error),
+      error: error.message,
+    };
+  }
+  return { ok: true };
+}
+
+export async function markChatMessagesReadRemote(spaceId: string, senderSlot: RoleId) {
   const client = getSupabaseClient();
   if (!client || spaceId === 'local-space') return;
   await client
-    .from('couple_spaces')
-    .update({
-      secret_code: config.secretCode,
-      space_name: config.spaceName,
-      start_date: config.startDate,
-      next_meet_date: config.nextMeetDate || null,
-      next_meet_note: config.nextMeetNote || null,
-      profiles: config.profiles,
-      last_poke: config.lastPoke || null,
-      peace_rules: config.peaceRules || [],
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', spaceId);
+    .from('chat_messages')
+    .update({ is_read: true })
+    .eq('space_id', spaceId)
+    .eq('sender_slot', senderSlot)
+    .eq('is_read', false);
 }
 
+export async function deleteChatMessageRemote(spaceId: string, id: string) {
+  const client = getSupabaseClient();
+  if (!client || spaceId === 'local-space') return;
+  await client.from('chat_messages').delete().eq('id', id).eq('space_id', spaceId);
+}
+
+// ---------- 其他业务表云端操作 ----------
 export async function upsertMoodRemote(spaceId: string, record: MoodRecord) {
   const client = getSupabaseClient();
   if (!client || spaceId === 'local-space') return;
@@ -492,10 +584,7 @@ export async function updateAppointmentRemote(
   if (!client || spaceId === 'local-space') return;
   await client
     .from('appointments')
-    .update({
-      status: patch.status,
-      reschedule_note: patch.rescheduleNote || null,
-    })
+    .update({ status: patch.status, reschedule_note: patch.rescheduleNote || null })
     .eq('id', id)
     .eq('space_id', spaceId);
 }
@@ -540,15 +629,41 @@ export async function updateLetterRemote(
 export async function insertFoodRemote(spaceId: string, item: FoodItem) {
   const client = getSupabaseClient();
   if (!client || spaceId === 'local-space') return;
-  await client.from('food_items').insert({
+  const row = {
     id: item.id,
     space_id: spaceId,
     name: item.name,
+    category: item.category || 'food',
     place: item.place || null,
     tags: item.tags,
     note: item.note || null,
     added_by_slot: item.addedBy,
-  });
+  };
+  const { error } = await client.from('food_items').insert(row);
+  if (error && (error.message?.includes('category') || error.code === 'PGRST204')) {
+    const { category: _c, ...legacyRow } = row;
+    await client.from('food_items').insert(legacyRow);
+  }
+}
+
+export async function batchInsertFoodsRemote(spaceId: string, items: FoodItem[]) {
+  const client = getSupabaseClient();
+  if (!client || spaceId === 'local-space' || items.length === 0) return;
+  const rows = items.map((item) => ({
+    id: item.id,
+    space_id: spaceId,
+    name: item.name,
+    category: item.category || 'food',
+    place: item.place || null,
+    tags: item.tags,
+    note: item.note || null,
+    added_by_slot: item.addedBy,
+  }));
+  const { error } = await client.from('food_items').upsert(rows, { onConflict: 'id' });
+  if (error && (error.message?.includes('category') || error.code === 'PGRST204')) {
+    const legacyRows = rows.map(({ category: _c, ...rest }) => rest);
+    await client.from('food_items').upsert(legacyRows, { onConflict: 'id' });
+  }
 }
 
 export async function deleteFoodRemote(spaceId: string, id: string) {
@@ -616,21 +731,19 @@ export async function deleteTodoRemote(spaceId: string, id: string) {
   await client.from('todo_items').delete().eq('id', id).eq('space_id', spaceId);
 }
 
-/**
- * 统一图片压缩与云端 Storage 上传（如果未配云端或桶权限受限，自动无缝回退为压缩 DataURL）
- */
+// ---------- 媒体上传（图片 / 视频 / 语音） ----------
 export async function uploadMediaImage(
   spaceId: string,
   file: File,
-  maxDim = 720
+  maxDim = 820
 ): Promise<string> {
-  const dataUrl = await compressImageFile(file, maxDim, 0.78);
+  const dataUrl = await compressImageFile(file, maxDim, 0.8);
   const client = getSupabaseClient();
   if (!client || spaceId === 'local-space') return dataUrl;
 
   try {
     const blob = dataUrlToBlob(dataUrl);
-    const path = `${spaceId}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+    const path = `${spaceId}/img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.jpg`;
     const { error } = await client.storage
       .from('couple-media')
       .upload(path, blob, { contentType: 'image/jpeg', upsert: true });
@@ -642,10 +755,41 @@ export async function uploadMediaImage(
   }
 }
 
+export async function uploadChatBinary(
+  spaceId: string,
+  blob: Blob,
+  ext: string,
+  contentType: string
+): Promise<string> {
+  const client = getSupabaseClient();
+  if (client && spaceId !== 'local-space') {
+    try {
+      const path = `${spaceId}/chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+      const { error } = await client.storage
+        .from('couple-media')
+        .upload(path, blob, { contentType, upsert: true });
+      if (!error) {
+        const { data } = client.storage.from('couple-media').getPublicUrl(path);
+        if (data.publicUrl) return data.publicUrl;
+      }
+    } catch {
+      // 降级为本地 DataURL
+    }
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('读取媒体失败'));
+    reader.onload = () => resolve(reader.result as string);
+    reader.readAsDataURL(blob);
+  });
+}
+
+// ---------- Realtime 实时通道（在线绿点 + 拍一拍/来信 + 聊天消息 + 正在输入 + WebRTC 通话信令） ----------
 export interface RealtimeNotifyPayload {
-  kind: 'poke' | 'letter' | 'appointment' | 'confirmed';
+  kind: 'poke' | 'letter' | 'appointment' | 'confirmed' | 'chat';
   fromSlot: RoleId;
   message: string;
+  chatMsg?: ChatMessage;
 }
 
 export function subscribeToSpaceRealtime(
@@ -655,15 +799,25 @@ export function subscribeToSpaceRealtime(
     onPartnerOnline: (online: boolean) => void;
     onDataChanged: () => void;
     onInstantNotify: (payload: RealtimeNotifyPayload) => void;
+    onPartnerTyping: () => void;
+    onCallSignal: (signal: CallSignalPayload) => void;
   }
 ): {
   channel: RealtimeChannel | null;
   sendNotify: (payload: RealtimeNotifyPayload) => void;
+  sendTyping: () => void;
+  sendCallSignal: (signal: CallSignalPayload) => void;
   unsubscribe: () => void;
 } {
   const client = getSupabaseClient();
   if (!client || spaceId === 'local-space') {
-    return { channel: null, sendNotify: () => {}, unsubscribe: () => {} };
+    return {
+      channel: null,
+      sendNotify: () => {},
+      sendTyping: () => {},
+      sendCallSignal: () => {},
+      unsubscribe: () => {},
+    };
   }
 
   const partnerSlot: RoleId = mySlot === 'a' ? 'b' : 'a';
@@ -682,6 +836,17 @@ export function subscribeToSpaceRealtime(
         callbacks.onInstantNotify(p);
       }
     })
+    .on('broadcast', { event: 'typing' }, ({ payload }) => {
+      if (payload?.fromSlot && payload.fromSlot !== mySlot) {
+        callbacks.onPartnerTyping();
+      }
+    })
+    .on('broadcast', { event: 'call_signal' }, ({ payload }) => {
+      const sig = payload as CallSignalPayload;
+      if (sig && sig.fromSlot !== mySlot) {
+        callbacks.onCallSignal(sig);
+      }
+    })
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'couple_spaces', filter: `id=eq.${spaceId}` },
@@ -689,6 +854,7 @@ export function subscribeToSpaceRealtime(
     );
 
   const subTables = [
+    'chat_messages',
     'mood_records',
     'schedule_items',
     'appointments',
@@ -716,6 +882,14 @@ export function subscribeToSpaceRealtime(
     channel,
     sendNotify: (payload) => {
       channel.send({ type: 'broadcast', event: 'instant_notify', payload }).catch(() => {});
+    },
+    sendTyping: () => {
+      channel
+        .send({ type: 'broadcast', event: 'typing', payload: { fromSlot: mySlot } })
+        .catch(() => {});
+    },
+    sendCallSignal: (signal) => {
+      channel.send({ type: 'broadcast', event: 'call_signal', payload: signal }).catch(() => {});
     },
     unsubscribe: () => {
       client.removeChannel(channel);
