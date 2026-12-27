@@ -4,8 +4,10 @@ import type {
   AuthSession,
   ChatMessage,
   CloudConfig,
+  CustomSticker,
   FoodItem,
   Letter,
+  MapCheckin,
   MoodRecord,
   ScheduleItem,
   SpaceConfig,
@@ -15,6 +17,7 @@ import {
   createInitialAnniversaries,
   createInitialAppointments,
   createInitialChats,
+  createInitialCheckins,
   createInitialConfig,
   createInitialFoods,
   createInitialLetters,
@@ -38,6 +41,8 @@ export const STORAGE_KEYS = {
   foods: `${PREFIX}foods`,
   anniversaries: `${PREFIX}anniversaries`,
   todos: `${PREFIX}todos`,
+  checkins: `${PREFIX}checkins`,
+  stickers: `${PREFIX}stickers`,
 };
 
 function readJSON<T>(key: string, fallback: () => T): T {
@@ -84,6 +89,8 @@ export interface StoreSnapshot {
   foods: FoodItem[];
   anniversaries: Anniversary[];
   todos: TodoItem[];
+  checkins: MapCheckin[];
+  stickers: CustomSticker[];
 }
 
 export const storageService = {
@@ -106,7 +113,8 @@ export const storageService = {
     const rawFoods = readJSON<FoodItem[]>(STORAGE_KEYS.foods, createInitialFoods);
     const normalizedFoods = rawFoods.map((f) => ({
       ...f,
-      category: f.category || (f.tags?.some((t) => /奶茶|甜品|咖啡|果茶/.test(t)) ? 'drink' : 'food'),
+      category:
+        f.category || (f.tags?.some((t) => /奶茶|甜品|咖啡|果茶/.test(t)) ? 'drink' : 'food'),
     }));
     return {
       auth: readJSON<AuthSession>(STORAGE_KEYS.auth, () => ({
@@ -131,6 +139,8 @@ export const storageService = {
         createInitialAnniversaries
       ),
       todos: readJSON<TodoItem[]>(STORAGE_KEYS.todos, createInitialTodos),
+      checkins: readJSON<MapCheckin[]>(STORAGE_KEYS.checkins, createInitialCheckins),
+      stickers: readJSON<CustomSticker[]>(STORAGE_KEYS.stickers, () => []),
     };
   },
   saveAuth: (v: AuthSession) => writeJSON(STORAGE_KEYS.auth, v),
@@ -143,4 +153,6 @@ export const storageService = {
   saveFoods: (v: FoodItem[]) => writeJSON(STORAGE_KEYS.foods, v),
   saveAnniversaries: (v: Anniversary[]) => writeJSON(STORAGE_KEYS.anniversaries, v),
   saveTodos: (v: TodoItem[]) => writeJSON(STORAGE_KEYS.todos, v),
+  saveCheckins: (v: MapCheckin[]) => writeJSON(STORAGE_KEYS.checkins, v),
+  saveStickers: (v: CustomSticker[]) => writeJSON(STORAGE_KEYS.stickers, v.slice(0, 80)),
 };

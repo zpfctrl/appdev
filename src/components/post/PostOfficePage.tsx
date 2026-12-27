@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Bell,
+  BellRing,
   CalendarDays,
   ChevronDown,
   ChevronLeft,
@@ -13,12 +15,20 @@ import {
   MessageCircleHeart,
   Plus,
   ScrollText,
+  Sparkles,
   Trash2,
+  Volume2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { MOOD_LIST, MOOD_MAP } from '../../data/mockData';
 import type { Letter, LetterType, MoodType } from '../../types';
 import { formatDateISO, formatShortDate, getTodayISO, pad2 } from '../../utils/date';
+import {
+  getSystemNotificationPermissionStatus,
+  playEnvelopeSound,
+  requestNotificationPermission,
+  SOUND_TONE_OPTIONS,
+} from '../../utils/notification';
 import { SheetModal } from '../common/SheetModal';
 import { LetterComposeModal, LetterReadModal } from './LetterModal';
 
@@ -37,6 +47,11 @@ export const PostOfficePage: React.FC = () => {
     letters,
     letterDraftPrefill,
     clearLetterDraftPrefill,
+    pendingOpenLetterId,
+    setPendingOpenLetterId,
+    envelopeAlertSettings,
+    updateEnvelopeAlertSettings,
+    triggerTestLetterAlert,
     saveTodayMood,
     updateSharedSpace,
     showToast,
@@ -67,6 +82,25 @@ export const PostOfficePage: React.FC = () => {
   const [composeInitType, setComposeInitType] = useState<LetterType>('whisper');
   const [composeInitMood, setComposeInitMood] = useState<MoodType | undefined>(undefined);
   const [readingLetterId, setReadingLetterId] = useState<string | null>(null);
+
+  // 信封手机弹窗提醒与提示音设置
+  const [alertModalOpen, setAlertModalOpen] = useState(false);
+  const [permStatus, setPermStatus] = useState<'granted' | 'denied' | 'prompt' | 'unsupported'>(
+    'prompt'
+  );
+
+  useEffect(() => {
+    getSystemNotificationPermissionStatus().then(setPermStatus);
+  }, [alertModalOpen]);
+
+  // 点击手机弹窗提醒的「立即拆封」时自动打开对应信封
+  useEffect(() => {
+    if (!pendingOpenLetterId) return;
+    if (letters.some((l) => l.id === pendingOpenLetterId)) {
+      setReadingLetterId(pendingOpenLetterId);
+    }
+    setPendingOpenLetterId(null);
+  }, [pendingOpenLetterId, letters, setPendingOpenLetterId]);
 
   useEffect(() => {
     if (existingToday) {
@@ -156,9 +190,64 @@ export const PostOfficePage: React.FC = () => {
   const meProfile = config.profiles[currentRole];
   const ptProfile = config.profiles[partnerRole];
   const peaceRules = config.peaceRules || [];
+  const activeToneMeta =
+    SOUND_TONE_OPTIONS.find((t) => t.key === envelopeAlertSettings.tone) || SOUND_TONE_OPTIONS[0];
+
+  const handleRequestSystemPermission = async () => {
+    const res = await requestNotificationPermission();
+    setPermStatus(res);
+    if (res === 'granted') {
+      updateEnvelopeAlertSettings({ systemNotifyEnabled: true });
+      showToast('已开启手机系统弹窗通知权限 🔔');
+    } else if (res === 'denied') {
+      showToast('系统通知权限被拒绝，可在手机系统设置里手动打开通知');
+    } else {
+      showToast('当前浏览器环境不支持系统通知，App 内火漆弹窗和提示音仍会正常工作');
+    }
+  };
 
   return (
     <div className="px-4 pt-3 pb-28 space-y-4">
+      {/* 手机弹窗提醒与提示音状态条 */}
+      <section className="apple-card rounded-[22px] px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setAlertModalOpen(true)}
+          className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+        >
+          <div className="w-9 h-9 rounded-2xl bg-[#FFF1F0] text-[#FF5E62] flex items-center justify-center shrink-0">
+            <BellRing className="w-4.5 h-4.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[12.5px] font-semibold text-[#1C1C1E] truncate">
+              来信手机弹窗与提示音
+            </div>
+            <div className="text-[10.5px] text-[#8E8E93] truncate">
+              {envelopeAlertSettings.popupEnabled ? '弹窗已开' : '弹窗已关'} ·{' '}
+              {envelopeAlertSettings.soundEnabled ? activeToneMeta.label : '静音'}
+            </div>
+          </div>
+        </button>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => triggerTestLetterAlert()}
+            className="px-2.5 py-1.5 rounded-full bg-[#FFF1F0] text-[#FF5E62] text-[11px] font-semibold inline-flex items-center gap-1 active:scale-95 transition-transform"
+          >
+            <Volume2 className="w-3 h-3" />
+            测试弹窗
+          </button>
+          <button
+            type="button"
+            onClick={() => setAlertModalOpen(true)}
+            className="px-2.5 py-1.5 rounded-full bg-[#F2F2F7] text-[#3A3A3C] text-[11px] font-medium active:scale-95 transition-transform"
+          >
+            设置
+          </button>
+        </div>
+      </section>
+
       {/* 未读火漆信封顶部提醒 */}
       {unreadLetters.length > 0 && (
         <section className="space-y-2">
@@ -620,6 +709,172 @@ export const PostOfficePage: React.FC = () => {
             写进和解公约
           </button>
         </form>
+      </SheetModal>
+
+      {/* 信封手机弹窗提醒与提示音设置抽屉 */}
+      <SheetModal
+        open={alertModalOpen}
+        onClose={() => setAlertModalOpen(false)}
+        title="信封手机弹窗提醒与提示音"
+        subtitle="收到 TA 寄来的新信封或回信时，第一时间弹出提醒并响起提示音"
+      >
+        <div className="space-y-3.5">
+          {/* 手机系统通知权限卡 */}
+          <div className="apple-card rounded-2xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[13px] font-semibold text-[#1C1C1E] flex items-center gap-1.5">
+                  <Bell className="w-4 h-4 text-[#007AFF]" />
+                  手机系统顶部弹窗通知
+                </div>
+                <div className="text-[11px] text-[#8E8E93] mt-0.5">
+                  {permStatus === 'granted'
+                    ? '已授权系统通知栏横幅提醒'
+                    : permStatus === 'denied'
+                    ? '未授权（可在手机应用通知设置中打开）'
+                    : '授权后可在手机系统顶部弹出横幅提醒'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (permStatus !== 'granted' && !envelopeAlertSettings.systemNotifyEnabled) {
+                    handleRequestSystemPermission();
+                  } else {
+                    updateEnvelopeAlertSettings({
+                      systemNotifyEnabled: !envelopeAlertSettings.systemNotifyEnabled,
+                    });
+                  }
+                }}
+                className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                  envelopeAlertSettings.systemNotifyEnabled ? 'bg-[#34C759]' : 'bg-[#D1D1D6]'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    envelopeAlertSettings.systemNotifyEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {permStatus !== 'granted' && (
+              <button
+                type="button"
+                onClick={handleRequestSystemPermission}
+                className="w-full py-2 rounded-xl bg-[#EEF6FF] text-[#007AFF] text-[12px] font-semibold active:scale-[0.98] transition-transform"
+              >
+                一键请求开启手机通知权限
+              </button>
+            )}
+          </div>
+
+          {/* App 内火漆来信弹窗开关 */}
+          <div className="apple-card rounded-2xl p-3.5 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[13px] font-semibold text-[#1C1C1E]">App 内火漆信封弹窗</div>
+              <div className="text-[11px] text-[#8E8E93] mt-0.5">
+                无论在哪个页面收到信封，顶部立即滑出火漆拆信卡片
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                updateEnvelopeAlertSettings({
+                  popupEnabled: !envelopeAlertSettings.popupEnabled,
+                })
+              }
+              className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                envelopeAlertSettings.popupEnabled ? 'bg-[#34C759]' : 'bg-[#D1D1D6]'
+              }`}
+            >
+              <div
+                className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  envelopeAlertSettings.popupEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* 来信提示音开关与 3 款音色试听 */}
+          <div className="apple-card rounded-2xl p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Volume2 className="w-4 h-4 text-[#FF5E62]" />
+                <div>
+                  <div className="text-[13px] font-semibold text-[#1C1C1E]">来信专属提示音</div>
+                  <div className="text-[11px] text-[#8E8E93]">点击下方音色即可立即试听</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  updateEnvelopeAlertSettings({
+                    soundEnabled: !envelopeAlertSettings.soundEnabled,
+                  })
+                }
+                className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                  envelopeAlertSettings.soundEnabled ? 'bg-[#34C759]' : 'bg-[#D1D1D6]'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    envelopeAlertSettings.soundEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2">
+              {SOUND_TONE_OPTIONS.map((opt) => {
+                const active = envelopeAlertSettings.tone === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => {
+                      updateEnvelopeAlertSettings({ tone: opt.key, soundEnabled: true });
+                      playEnvelopeSound(opt.key);
+                    }}
+                    className={`rounded-xl px-3 py-2.5 border text-left flex items-center justify-between transition-all active:scale-[0.98] ${
+                      active
+                        ? 'bg-[#FFF1F0] border-[#FF5E62]'
+                        : 'bg-[#F2F2F7]/65 border-transparent'
+                    }`}
+                  >
+                    <div>
+                      <div
+                        className={`text-[12.5px] font-semibold ${
+                          active ? 'text-[#FF5E62]' : 'text-[#1C1C1E]'
+                        }`}
+                      >
+                        {opt.label}
+                      </div>
+                      <div className="text-[10.5px] text-[#8E8E93]">{opt.desc}</div>
+                    </div>
+                    <span className="text-[11px] font-medium text-[#FF5E62] inline-flex items-center gap-1">
+                      <Volume2 className="w-3.5 h-3.5" />
+                      试听
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 立即模拟测试来信弹窗与提示音 */}
+          <button
+            type="button"
+            onClick={() => {
+              setAlertModalOpen(false);
+              triggerTestLetterAlert();
+            }}
+            className="w-full py-3.5 rounded-2xl bg-[#FF5E62] text-white font-semibold text-[14.5px] shadow-[0_8px_22px_rgba(255,94,98,0.3)] flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+          >
+            <Sparkles className="w-4 h-4" />
+            立即测试手机弹窗与提示音
+          </button>
+        </div>
       </SheetModal>
     </div>
   );

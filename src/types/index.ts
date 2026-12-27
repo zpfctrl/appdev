@@ -1,8 +1,8 @@
 // 空间内固定双人席位：每台手机仅绑定其中一个席位
 export type RoleId = 'a' | 'b';
 
-// 按用户要求顺序：1.聊天(主页面) 2.信封(原邮局) 3.清单 4.预约
-export type TabKey = 'chat' | 'envelope' | 'list' | 'schedule';
+// 第三版导航顺序：1.聊天(主页面) 2.信封 3.打卡(地图照片足迹) 4.清单 5.课表(课表与预约)
+export type TabKey = 'chat' | 'envelope' | 'map' | 'list' | 'schedule';
 
 export interface PartnerStatus {
   emoji: string;
@@ -45,6 +45,12 @@ export interface CareCycleConfig {
   durationDays: number; // 默认 5
 }
 
+export interface PeriodTimeSlot {
+  period: number; // 1 ~ 12
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+}
+
 export interface SpaceConfig {
   id?: string;
   spaceName: string;
@@ -57,6 +63,8 @@ export interface SpaceConfig {
   peaceRules: PeaceRule[];
   dailyAnswers?: DailyAnswerMap;
   careCycle?: CareCycleConfig;
+  periodTimes?: PeriodTimeSlot[];
+  semesterStartWeekDate?: string;
 }
 
 // 实时聊天消息
@@ -88,6 +96,7 @@ export interface ChatMessage {
     callType?: 'audio' | 'video';
     callStatus?: 'ended' | 'missed' | 'rejected' | 'cancelled';
     mimeType?: string;
+    isSticker?: boolean;
   };
   isRead: boolean;
   createdAt: string;
@@ -245,4 +254,29 @@ export interface LetterDraftPrefill {
   type?: LetterType;
   moodTag?: MoodType;
   title?: string;
+}
+
+// 聊天自定义图片表情包
+export interface CustomSticker {
+  id: string;
+  url: string;
+  createdBy: RoleId;
+  createdAt: string;
+}
+
+// 地图打卡分类与记录（支持把多张照片存在打卡地点）
+export type CheckinCategory = 'food' | 'travel' | 'campus' | 'date' | 'scenery';
+
+export interface MapCheckin {
+  id: string;
+  creator: RoleId;
+  title: string;
+  address: string;
+  lat: number; // WGS-84
+  lng: number; // WGS-84
+  category: CheckinCategory;
+  note: string;
+  photos: string[];
+  date: string; // YYYY-MM-DD
+  createdAt: string;
 }

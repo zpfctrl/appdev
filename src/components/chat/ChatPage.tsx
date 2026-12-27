@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
@@ -14,6 +14,7 @@ import {
   Lock,
   Mail,
   MapPin,
+  MapPinned,
   Mic,
   Phone,
   Play,
@@ -22,7 +23,9 @@ import {
   Smile,
   Sparkles,
   Square,
+  Sticker,
   TrainFront,
+  Trash2,
   UtensilsCrossed,
   Video,
   Volume2,
@@ -34,13 +37,13 @@ import { STATUS_PRESETS } from '../../data/mockData';
 import type { ChatLocationMeta, ChatMessage } from '../../types';
 import {
   addDays,
-  formatDateISO,
   getDaysTogether,
   getTodayISO,
   pad2,
   parseDateISO,
 } from '../../utils/date';
 import { hapticLight, hapticMedium } from '../../utils/haptics';
+import { useViewport } from '../../utils/useViewport';
 import schemaSqlRaw from '../../../supabase/schema.sql?raw';
 import { Avatar } from '../common/Avatar';
 import { SheetModal } from '../common/SheetModal';
@@ -77,12 +80,16 @@ export const ChatPage: React.FC = () => {
     partnerRole,
     partnerOnline,
     chats,
+    stickers,
     chatTableMissing,
     sendTextMessage,
     sendImageMessage,
+    sendStickerMessage,
     sendVideoMessage,
     sendAudioMessage,
     sendLocationMessage,
+    saveImageAsSticker,
+    deleteSticker,
     markAllChatRead,
     notifyTyping,
     startCall,
@@ -94,6 +101,8 @@ export const ChatPage: React.FC = () => {
     openLetterComposer,
     showToast,
   } = useApp();
+
+  const { isKeyboardOpen, viewportHeight } = useViewport();
 
   const me = config.profiles[currentRole];
   const partner = config.profiles[partnerRole];
@@ -111,6 +120,9 @@ export const ChatPage: React.FC = () => {
   const [text, setText] = useState('');
   const [voiceMode, setVoiceMode] = useState(false);
   const [panelMode, setPanelMode] = useState<'none' | 'emoji' | 'tools'>('none');
+  const [emojiTab, setEmojiTab] = useState<'classic' | 'stickers'>('classic');
+  const [managingStickers, setManagingStickers] = useState(false);
+  const [savingStickerUrl, setSavingStickerUrl] = useState<string | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState<string | null>(null);
 
   // 语音录制
@@ -134,8 +146,23 @@ export const ChatPage: React.FC = () => {
   } | null>(null);
 
   const imgInputRef = useRef<HTMLInputElement>(null);
+  const stickerFileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
+  const msgListRef = useRef<HTMLDivElement>(null);
   const scrollEndRef = useRef<HTMLDivElement>(null);
+
+  const stickerUrlSet = useMemo(() => new Set(stickers.map((s) => s.url)), [stickers]);
+
+  const scrollToLatest = useCallback((smooth = false) => {
+    const el = msgListRef.current;
+    if (!el) return;
+    if (smooth) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, []);
 
   const daysTogether = useMemo(() => getDaysTogether(config.startDate), [config.startDate]);
 
@@ -178,11 +205,26 @@ export const ChatPage: React.FC = () => {
   const partnerDailyAns = todayAnswers[partnerRole];
   const bothAnswered = Boolean(myDailyAns && partnerDailyAns);
 
-  // 进入聊天页或收到新消息时自动滚到底部并标记已读
+  // 进入聊天页或收到/发出新消息时自动滚到底部并标记已读
   useEffect(() => {
     markAllChatRead();
-    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chats.length, markAllChatRead]);
+    requestAnimationFrame(() => scrollToLatest(false));
+    const t = window.setTimeout(() => scrollToLatest(false), 60);
+    return () => window.clearTimeout(t);
+  }, [chats.length, markAllChatRead, scrollToLatest]);
+
+  // 软键盘弹起、可视视口高度变化或面板展开时自动将最新已发消息顶至输入框正上方
+  useEffect(() => {
+    if (isKeyboardOpen || panelMode !== 'none') {
+      requestAnimationFrame(() => scrollToLatest(false));
+      const t1 = window.setTimeout(() => scrollToLatest(false), 120);
+      const t2 = window.setTimeout(() => scrollToLatest(false), 300);
+      return () => {
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
+      };
+    }
+  }, [isKeyboardOpen, viewportHeight, panelMode, scrollToLatest]);
 
   const handleSendText = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -190,6 +232,31 @@ export const ChatPage: React.FC = () => {
     const content = text;
     setText('');
     await sendTextMessage(content);
+    requestAnimationFrame(() => scrollToLatest(false));
+    window.setTimeout(() => scrollToLatest(false), 60);
+  };
+
+  const handleSaveImgToSticker = async (imgUrl: string) => {
+    if (savingStickerUrl) return;
+    setSavingStickerUrl(imgUrl);
+    try {
+      await saveImageAsSticker(imgUrl);
+    } finally {
+      setSavingStickerUrl(null);
+    }
+  };
+
+  const handlePickStickerFromGallery = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingMedia('正在把图片转成表情…');
+    try {
+      await saveImageAsSticker(file);
+      setEmojiTab('stickers');
+    } finally {
+      setUploadingMedia(null);
+      e.target.value = '';
+    }
   };
 
   const handlePickImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -527,8 +594,9 @@ export const ChatPage: React.FC = () => {
 
       {/* 微信级实时消息流 */}
       <div
+        ref={msgListRef}
         onClick={() => panelMode !== 'none' && setPanelMode('none')}
-        className="flex-1 overflow-y-auto no-scrollbar px-3.5 py-2 space-y-3"
+        className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-3.5 py-2 space-y-3"
       >
         {chats.length === 0 && (
           <div className="py-16 text-center space-y-2">
@@ -589,19 +657,53 @@ export const ChatPage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* 图片气泡 */}
+                  {/* 图片 / 自定义表情包气泡 */}
                   {msg.type === 'image' && msg.mediaUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setPreviewImg(msg.mediaUrl!)}
-                      className="rounded-[20px] overflow-hidden border border-black/[0.06] shadow-sm active:scale-[0.98] transition-transform bg-white"
-                    >
-                      <img
-                        src={msg.mediaUrl}
-                        alt="聊天图片"
-                        className="max-w-[220px] max-h-[260px] object-cover block"
-                      />
-                    </button>
+                    <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'} gap-1`}>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewImg(msg.mediaUrl!)}
+                        className={
+                          msg.metadata?.isSticker
+                            ? 'rounded-2xl overflow-hidden active:scale-95 transition-transform bg-transparent'
+                            : 'rounded-[20px] overflow-hidden border border-black/[0.06] shadow-sm active:scale-[0.98] transition-transform bg-white'
+                        }
+                      >
+                        <img
+                          src={msg.mediaUrl}
+                          alt={msg.metadata?.isSticker ? '自定义表情' : '聊天图片'}
+                          onLoad={() => scrollToLatest(false)}
+                          className={
+                            msg.metadata?.isSticker
+                              ? 'max-w-[132px] max-h-[132px] object-contain block'
+                              : 'max-w-[220px] max-h-[260px] object-cover block'
+                          }
+                        />
+                      </button>
+
+                      {/* 一键把图片转成存入表情按钮 */}
+                      <button
+                        type="button"
+                        disabled={savingStickerUrl === msg.mediaUrl}
+                        onClick={() => handleSaveImgToSticker(msg.mediaUrl!)}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium transition-all active:scale-95 ${
+                          stickerUrlSet.has(msg.mediaUrl)
+                            ? 'bg-[#EDFBF0] text-[#1D7A34]'
+                            : 'bg-white/90 text-[#636366] border border-black/[0.06]'
+                        }`}
+                      >
+                        {savingStickerUrl === msg.mediaUrl ? (
+                          <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                        ) : stickerUrlSet.has(msg.mediaUrl) ? (
+                          <Check className="w-2.5 h-2.5" />
+                        ) : (
+                          <Sticker className="w-2.5 h-2.5 text-[#FF5E62]" />
+                        )}
+                        <span>
+                          {stickerUrlSet.has(msg.mediaUrl) ? '已存表情' : '存为表情'}
+                        </span>
+                      </button>
+                    </div>
                   )}
 
                   {/* 视频气泡 */}
@@ -720,8 +822,14 @@ export const ChatPage: React.FC = () => {
         <div ref={scrollEndRef} className="h-2" />
       </div>
 
-      {/* 微信级输入栏与扩展工具区（预留底部悬浮毛玻璃 Tab 栏高度） */}
-      <div className="shrink-0 apple-glass border-t px-3 pt-2 pb-[calc(max(env(safe-area-inset-bottom,0px),10px)+72px)] z-20">
+      {/* 微信级输入栏与扩展工具区（键盘弹起时紧贴软键盘上沿，键盘收起时预留悬浮底栏高度） */}
+      <div
+        className={`shrink-0 apple-glass border-t px-3 pt-2 z-20 transition-[padding] duration-150 ${
+          isKeyboardOpen
+            ? 'pb-2.5'
+            : 'pb-[calc(max(env(safe-area-inset-bottom,0px),10px)+72px)]'
+        }`}
+      >
         <div className="flex items-center gap-2">
           {/* 语音 / 键盘切换按钮 */}
           <button
@@ -769,9 +877,15 @@ export const ChatPage: React.FC = () => {
           ) : (
             <form onSubmit={handleSendText} className="flex-1 flex items-center">
               <input
+                ref={textInputRef}
                 type="text"
                 value={text}
-                onFocus={() => setPanelMode('none')}
+                onFocus={() => {
+                  setPanelMode('none');
+                  requestAnimationFrame(() => scrollToLatest(false));
+                  window.setTimeout(() => scrollToLatest(false), 120);
+                  window.setTimeout(() => scrollToLatest(false), 320);
+                }}
                 onChange={(e) => {
                   setText(e.target.value);
                   notifyTyping();
@@ -801,6 +915,8 @@ export const ChatPage: React.FC = () => {
           {text.trim() && !voiceMode ? (
             <button
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={(e) => e.preventDefault()}
               onClick={() => handleSendText()}
               className="w-9 h-9 rounded-full bg-[#FF5E62] text-white flex items-center justify-center shrink-0 shadow-[0_4px_12px_rgba(255,94,98,0.35)] active:scale-90 transition-transform"
               aria-label="发送消息"
@@ -823,7 +939,7 @@ export const ChatPage: React.FC = () => {
           )}
         </div>
 
-        {/* 快捷表情面板 */}
+        {/* 快捷表情与自定义图片表情包面板 */}
         <AnimatePresence>
           {panelMode === 'emoji' && (
             <motion.div
@@ -832,17 +948,117 @@ export const ChatPage: React.FC = () => {
               exit={{ height: 0, opacity: 0 }}
               className="overflow-hidden"
             >
-              <div className="grid grid-cols-8 gap-1.5 pt-3 pb-1">
-                {QUICK_EMOJIS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => setText((prev) => prev + em)}
-                    className="h-10 rounded-xl bg-white/80 hover:bg-white text-[22px] flex items-center justify-center active:scale-90 transition-transform"
-                  >
-                    {em}
-                  </button>
-                ))}
+              <div className="pt-2.5 pb-1 space-y-2.5">
+                {/* 表情分页栏 */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex bg-[#F2F2F7] rounded-full p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmojiTab('classic');
+                        setManagingStickers(false);
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11.5px] font-medium transition-colors ${
+                        emojiTab === 'classic'
+                          ? 'bg-white text-[#1C1C1E] shadow-xs'
+                          : 'text-[#636366]'
+                      }`}
+                    >
+                      😊 经典表情
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEmojiTab('stickers')}
+                      className={`px-3 py-1 rounded-full text-[11.5px] font-medium transition-colors inline-flex items-center gap-1 ${
+                        emojiTab === 'stickers'
+                          ? 'bg-white text-[#FF5E62] shadow-xs'
+                          : 'text-[#636366]'
+                      }`}
+                    >
+                      <Heart className="w-3 h-3 fill-current" />
+                      <span>收藏表情 ({stickers.length})</span>
+                    </button>
+                  </div>
+
+                  {emojiTab === 'stickers' && stickers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setManagingStickers((v) => !v)}
+                      className="text-[11.5px] font-medium text-[#007AFF] px-2 py-1"
+                    >
+                      {managingStickers ? '完成' : '管理'}
+                    </button>
+                  )}
+                </div>
+
+                {emojiTab === 'classic' ? (
+                  <div className="grid grid-cols-8 gap-1.5">
+                    {QUICK_EMOJIS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => setText((prev) => prev + em)}
+                        className="h-10 rounded-xl bg-white/80 hover:bg-white text-[22px] flex items-center justify-center active:scale-90 transition-transform"
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="max-h-[196px] overflow-y-auto no-scrollbar">
+                    <div className="grid grid-cols-5 gap-2">
+                      {/* 第一格：从相册直接把图片转成表情存入 */}
+                      <button
+                        type="button"
+                        onClick={() => stickerFileInputRef.current?.click()}
+                        className="aspect-square rounded-2xl border-2 border-dashed border-[#D1D1D6] bg-white/80 flex flex-col items-center justify-center gap-0.5 text-[#8E8E93] active:scale-95 transition-transform"
+                      >
+                        <Plus className="w-5 h-5 text-[#FF5E62]" />
+                        <span className="text-[9.5px] font-medium text-[#636366]">相册转存</span>
+                      </button>
+
+                      {stickers.map((stk) => (
+                        <div
+                          key={stk.id}
+                          className="relative aspect-square rounded-2xl bg-white/90 border border-black/[0.06] overflow-hidden flex items-center justify-center p-1"
+                        >
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (managingStickers) return;
+                              await sendStickerMessage(stk.url);
+                              setPanelMode('none');
+                            }}
+                            className="w-full h-full flex items-center justify-center active:scale-90 transition-transform"
+                          >
+                            <img
+                              src={stk.url}
+                              alt="自定义表情"
+                              className="w-full h-full object-contain rounded-xl"
+                            />
+                          </button>
+
+                          {managingStickers && (
+                            <button
+                              type="button"
+                              onClick={() => deleteSticker(stk.id)}
+                              aria-label="删除表情"
+                              className="absolute top-1 right-1 w-5 h-5 rounded-full bg-[#FF3B30] text-white flex items-center justify-center shadow"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {stickers.length === 0 && (
+                      <p className="text-[11px] text-[#8E8E93] text-center pt-2">
+                        点左上角「相册转存」，或点聊天气泡旁的「存为表情」即可把任意图片转成表情包 ✨
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </motion.div>
           )}
@@ -867,6 +1083,13 @@ export const ChatPage: React.FC = () => {
                     onClick: () => imgInputRef.current?.click(),
                   },
                   {
+                    label: '图转表情',
+                    icon: Sticker,
+                    bg: 'bg-[#FFF0F4]',
+                    color: 'text-[#FF5E62]',
+                    onClick: () => stickerFileInputRef.current?.click(),
+                  },
+                  {
                     label: '视频',
                     icon: Film,
                     bg: 'bg-[#F2F1FF]',
@@ -881,6 +1104,16 @@ export const ChatPage: React.FC = () => {
                     onClick: () => {
                       setPanelMode('none');
                       setLocPickerOpen(true);
+                    },
+                  },
+                  {
+                    label: '地图打卡',
+                    icon: MapPinned,
+                    bg: 'bg-[#E8F8F5]',
+                    color: 'text-[#0D9488]',
+                    onClick: () => {
+                      setPanelMode('none');
+                      setActiveTab('map');
                     },
                   },
                   {
@@ -965,6 +1198,13 @@ export const ChatPage: React.FC = () => {
           onChange={handlePickImage}
         />
         <input
+          ref={stickerFileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handlePickStickerFromGallery}
+        />
+        <input
           ref={videoInputRef}
           type="file"
           accept="video/*"
@@ -973,7 +1213,7 @@ export const ChatPage: React.FC = () => {
         />
       </div>
 
-      {/* 图片全屏预览灯箱 */}
+      {/* 图片全屏预览灯箱（支持一键转成表情存入表情库） */}
       <AnimatePresence>
         {previewImg && (
           <motion.div
@@ -981,7 +1221,7 @@ export const ChatPage: React.FC = () => {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setPreviewImg(null)}
-            className="absolute inset-0 z-[92] bg-black/92 flex items-center justify-center p-4"
+            className="absolute inset-0 z-[92] bg-black/92 flex flex-col items-center justify-center p-4 gap-4"
           >
             <button
               type="button"
@@ -994,8 +1234,31 @@ export const ChatPage: React.FC = () => {
             <img
               src={previewImg}
               alt="放大预览"
-              className="max-w-full max-h-full rounded-2xl object-contain"
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[72%] rounded-2xl object-contain"
             />
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleSaveImgToSticker(previewImg);
+              }}
+              disabled={savingStickerUrl === previewImg}
+              className="px-5 py-2.5 rounded-full bg-white/18 hover:bg-white/25 backdrop-blur-xl text-white text-[13.5px] font-semibold flex items-center gap-2 border border-white/20 active:scale-95 transition-transform"
+            >
+              {savingStickerUrl === previewImg ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : stickerUrlSet.has(previewImg) ? (
+                <Check className="w-4 h-4 text-[#34C759]" />
+              ) : (
+                <Sticker className="w-4 h-4 text-[#FF8A80]" />
+              )}
+              <span>
+                {stickerUrlSet.has(previewImg)
+                  ? '已存入自定义表情库'
+                  : '转成表情存入表情库'}
+              </span>
+            </button>
           </motion.div>
         )}
       </AnimatePresence>

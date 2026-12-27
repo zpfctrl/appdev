@@ -16,13 +16,16 @@ import type {
   CareCycleConfig,
   ChatLocationMeta,
   ChatMessage,
+  CustomSticker,
   FoodItem,
   Letter,
   LetterDraftPrefill,
   LetterType,
+  MapCheckin,
   MoodRecord,
   MoodType,
   PeaceRule,
+  PeriodTimeSlot,
   RoleId,
   ScheduleItem,
   SpaceConfig,
@@ -37,17 +40,21 @@ import {
   deleteAnniversaryRemote,
   deleteAppointmentRemote,
   deleteChatMessageRemote,
+  deleteCheckinRemote,
   deleteFoodRemote,
   deleteScheduleRemote,
+  deleteStickerRemote,
   deleteTodoRemote,
   fetchFullSpaceBundle,
   findSpaceByCode,
   insertAnniversaryRemote,
   insertAppointmentRemote,
   insertChatMessageRemote,
+  insertCheckinRemote,
   insertFoodRemote,
   insertLetterRemote,
   insertScheduleRemote,
+  insertStickerRemote,
   insertTodoRemote,
   isCloudConfigured,
   joinCloudSpace,
@@ -55,15 +62,28 @@ import {
   subscribeToSpaceRealtime,
   syncSpaceConfigRemote,
   updateAppointmentRemote,
+  updateCheckinRemote,
   updateLetterRemote,
   updateTodoRemote,
   uploadChatBinary,
   uploadMediaImage,
+  uploadStickerDataUrl,
   upsertMoodRemote,
   type RealtimeNotifyPayload,
 } from '../services/supabase';
 import { getTodayISO } from '../utils/date';
 import { hapticLight, hapticMedium, hapticSuccess } from '../utils/haptics';
+import { convertFileToStickerDataUrl, convertImageUrlToStickerDataUrl } from '../utils/image';
+import {
+  fireEnvelopeSystemNotification,
+  hasNotifiedEnvelopeEvent,
+  initSystemNotifications,
+  loadEnvelopeAlertSettings,
+  markEnvelopeEventNotified,
+  playEnvelopeSound,
+  saveEnvelopeAlertSettings,
+  type EnvelopeAlertSettings,
+} from '../utils/notification';
 
 export type PairProbeResult =
   | { mode: 'local_setup'; secretCode: string }
@@ -81,6 +101,15 @@ export interface ActiveCallState {
   incomingOffer?: RTCSessionDescriptionInit;
 }
 
+export interface IncomingLetterPopup {
+  letterId?: string;
+  fromName: string;
+  fromAvatar?: string;
+  title: string;
+  summary: string;
+  isTest?: boolean;
+}
+
 interface AppContextValue {
   auth: AuthSession;
   config: SpaceConfig;
@@ -92,6 +121,8 @@ interface AppContextValue {
   foods: FoodItem[];
   anniversaries: Anniversary[];
   todos: TodoItem[];
+  checkins: MapCheckin[];
+  stickers: CustomSticker[];
 
   activeTab: TabKey;
   setActiveTab: (tab: TabKey) => void;
@@ -125,10 +156,17 @@ interface AppContextValue {
   unreadLetterCount: number;
   pendingAppointmentCount: number;
 
-  // 轻提示 & 实时互动浮窗
+  // 轻提示 & 实时互动浮窗 & 信封手机弹窗提醒
   toastMessage: string | null;
   showToast: (msg: string) => void;
   realtimeAlert: string | null;
+  incomingLetterPopup: IncomingLetterPopup | null;
+  closeIncomingLetterPopup: () => void;
+  pendingOpenLetterId: string | null;
+  setPendingOpenLetterId: (id: string | null) => void;
+  envelopeAlertSettings: EnvelopeAlertSettings;
+  updateEnvelopeAlertSettings: (patch: Partial<EnvelopeAlertSettings>) => void;
+  triggerTestLetterAlert: () => Promise<void>;
 
   // 暗号配对与单一身份绑定
   probeSecretCode: (code: string) => Promise<PairProbeResult>;
@@ -181,9 +219,10 @@ interface AppContextValue {
   submitDailyAnswer: (date: string, answer: string) => void;
   uploadPhoto: (file: File, maxDim?: number) => Promise<string>;
 
-  // 实时聊天
+  // 实时聊天 & 自定义表情包
   sendTextMessage: (text: string) => Promise<void>;
   sendImageMessage: (file: File) => Promise<void>;
+  sendStickerMessage: (stickerUrl: string) => Promise<void>;
   sendVideoMessage: (file: File) => Promise<void>;
   sendAudioMessage: (blob: Blob, durationSec: number, mimeType: string) => Promise<void>;
   sendLocationMessage: (loc: ChatLocationMeta) => Promise<void>;
@@ -195,6 +234,20 @@ interface AppContextValue {
   markAllChatRead: () => void;
   deleteChatMessage: (id: string) => void;
   notifyTyping: () => void;
+  saveImageAsSticker: (source: File | string) => Promise<boolean>;
+  deleteSticker: (id: string) => void;
+
+  // 地图照片打卡
+  addCheckin: (
+    item: Omit<MapCheckin, 'id' | 'creator' | 'createdAt'>
+  ) => Promise<MapCheckin>;
+  appendCheckinPhotos: (
+    checkinId: string,
+    newPhotos: string[],
+    updatedNote?: string
+  ) => Promise<void>;
+  deleteCheckinPhoto: (checkinId: string, photoIndex: number) => Promise<void>;
+  deleteCheckin: (id: string) => Promise<void>;
 
   // WebRTC 实时语音/视频通话
   activeCall: ActiveCallState | null;
@@ -209,6 +262,7 @@ interface AppContextValue {
   // 课表与日程
   addSchedule: (item: Omit<ScheduleItem, 'id' | 'owner'>) => void;
   deleteSchedule: (id: string) => void;
+  updatePeriodTimes: (slots: PeriodTimeSlot[]) => Promise<void>;
 
   // 约会预约
   addAppointment: (item: Omit<Appointment, 'id' | 'creator' | 'status' | 'createdAt'>) => void;
@@ -258,6 +312,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [foods, setFoods] = useState<FoodItem[]>(initial.foods);
   const [anniversaries, setAnniversaries] = useState<Anniversary[]>(initial.anniversaries);
   const [todos, setTodos] = useState<TodoItem[]>(initial.todos);
+  const [checkins, setCheckins] = useState<MapCheckin[]>(initial.checkins);
+  const [stickers, setStickers] = useState<CustomSticker[]>(initial.stickers);
 
   // 默认进入主页面：聊天
   const [activeTab, setActiveTab] = useState<TabKey>('chat');
@@ -275,6 +331,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [letterDraftPrefill, setLetterDraftPrefill] = useState<LetterDraftPrefill | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [realtimeAlert, setRealtimeAlert] = useState<string | null>(null);
+  const [incomingLetterPopup, setIncomingLetterPopup] = useState<IncomingLetterPopup | null>(null);
+  const [pendingOpenLetterId, setPendingOpenLetterId] = useState<string | null>(null);
+  const [envelopeAlertSettings, setEnvelopeAlertSettings] = useState<EnvelopeAlertSettings>(() =>
+    loadEnvelopeAlertSettings()
+  );
   const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
 
   const notifySenderRef = useRef<(payload: RealtimeNotifyPayload) => void>(() => {});
@@ -299,8 +360,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => storageService.saveFoods(foods), [foods]);
   useEffect(() => storageService.saveAnniversaries(anniversaries), [anniversaries]);
   useEffect(() => storageService.saveTodos(todos), [todos]);
+  useEffect(() => storageService.saveCheckins(checkins), [checkins]);
+  useEffect(() => storageService.saveStickers(stickers), [stickers]);
 
   const showToast = useCallback((msg: string) => setToastMessage(msg), []);
+  const closeIncomingLetterPopup = useCallback(() => setIncomingLetterPopup(null), []);
+
+  const updateEnvelopeAlertSettings = useCallback(
+    (patch: Partial<EnvelopeAlertSettings>) => {
+      setEnvelopeAlertSettings((prev) => {
+        const next = { ...prev, ...patch };
+        saveEnvelopeAlertSettings(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  // 初始化原生通知渠道与点击跳转信封回调
+  useEffect(() => {
+    initSystemNotifications((letterId) => {
+      setActiveTab('envelope');
+      if (letterId) setPendingOpenLetterId(letterId);
+    });
+  }, []);
+
+  const fireLetterPopupAndSound = useCallback(
+    (params: {
+      letterId?: string;
+      fromName: string;
+      fromAvatar?: string;
+      title: string;
+      summary: string;
+      isTest?: boolean;
+      force?: boolean;
+    }) => {
+      const settings = loadEnvelopeAlertSettings();
+      if (settings.soundEnabled || params.force) {
+        playEnvelopeSound(settings.tone);
+      }
+      hapticSuccess();
+
+      if (settings.popupEnabled || params.force) {
+        setIncomingLetterPopup({
+          letterId: params.letterId,
+          fromName: params.fromName,
+          fromAvatar: params.fromAvatar,
+          title: params.title,
+          summary: params.summary,
+          isTest: params.isTest,
+        });
+      }
+
+      if (settings.systemNotifyEnabled || params.force) {
+        fireEnvelopeSystemNotification({
+          title: `💌 来自 ${params.fromName} 的火漆信封`,
+          body: `${params.title}${params.summary ? `：${params.summary}` : ''}`,
+          letterId: params.letterId,
+          onWebClick: () => {
+            setActiveTab('envelope');
+            if (params.letterId) setPendingOpenLetterId(params.letterId);
+          },
+        }).catch(() => {});
+      }
+    },
+    []
+  );
+
+  const triggerTestLetterAlert = useCallback(async () => {
+    const pt = configRef.current.profiles[auth.mySlot === 'a' ? 'b' : 'a'];
+    fireLetterPopupAndSound({
+      fromName: pt?.nickname || 'TA',
+      fromAvatar: pt?.avatar,
+      title: '测试：一封悄悄寄来的火漆信封',
+      summary: '手机弹窗与提示音工作正常，以后 TA 寄信就能第一时间知道啦！',
+      isTest: true,
+      force: true,
+    });
+  }, [auth.mySlot, fireLetterPopupAndSound]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -317,6 +454,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const currentRole: RoleId = auth.mySlot || 'a';
   const partnerRole: RoleId = currentRole === 'a' ? 'b' : 'a';
   const isCloudActive = cloudConfigured && auth.spaceId !== 'local-space';
+
+  // 老空间 / 旧缓存美食不足 50 种时自动无感补齐至 80 道美食 + 30 款奶茶
+  const ensureMinimumFoods50 = useCallback(
+    (spaceId: string, list: FoodItem[], slot: RoleId): FoodItem[] => {
+      const seedFlagKey = `couple_space_v3_food50_seeded_${spaceId}`;
+      try {
+        if (localStorage.getItem(seedFlagKey)) return list;
+      } catch {
+        // ignore
+      }
+      const pureFoodCount = list.filter((f) => f.category !== 'drink').length;
+      if (pureFoodCount >= 50) {
+        try {
+          localStorage.setItem(seedFlagKey, '1');
+        } catch {
+          // ignore
+        }
+        return list;
+      }
+      const existingNames = new Set(list.map((f) => f.name.trim()));
+      const presets = buildPresetFoodItems(slot);
+      const missing = presets
+        .filter((p) => !existingNames.has(p.name.trim()))
+        .map((p, idx) => ({
+          ...p,
+          id: `food-v3-${spaceId.slice(0, 6)}-${idx + 1}`,
+        }));
+      try {
+        localStorage.setItem(seedFlagKey, '1');
+      } catch {
+        // ignore
+      }
+      if (missing.length === 0) return list;
+      const merged = [...list, ...missing];
+      if (spaceId !== 'local-space') {
+        batchInsertFoodsRemote(spaceId, missing).catch(() => {});
+      }
+      return merged;
+    },
+    []
+  );
+
+  // 本地模式解锁后同样检查一次美食是否足够 50 种
+  useEffect(() => {
+    if (!auth.unlocked) return;
+    setFoods((prev) => ensureMinimumFoods50(auth.spaceId, prev, currentRole));
+  }, [auth.unlocked, auth.spaceId, currentRole, ensureMinimumFoods50]);
+
+  // 监测未读新信封（含离线/后台重开拉取到的新信件）自动触发手机弹窗与提示音
+  useEffect(() => {
+    if (!auth.unlocked) return;
+    const incomingUnread = letters.filter((l) => l.to === currentRole && !l.isRead);
+    for (const ltr of incomingUnread) {
+      const key = `ltr-unread:${ltr.id}`;
+      if (!hasNotifiedEnvelopeEvent(key)) {
+        markEnvelopeEventNotified(key);
+        const sender = configRef.current.profiles[ltr.from];
+        fireLetterPopupAndSound({
+          letterId: ltr.id,
+          fromName: sender?.nickname || 'TA',
+          fromAvatar: sender?.avatar,
+          title: ltr.title || '给你寄来了一封新信封',
+          summary: ltr.content.slice(0, 42),
+        });
+        break;
+      }
+    }
+  }, [auth.unlocked, letters, currentRole, fireLetterPopupAndSound]);
 
   const refreshCloudConfigState = useCallback(() => {
     setCloudConfigured(isCloudConfigured());
@@ -337,15 +542,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSchedules(bundle.schedules);
         setAppointments(bundle.appointments);
         setLetters(bundle.letters);
-        setFoods(bundle.foods);
+        setFoods(ensureMinimumFoods50(auth.spaceId, bundle.foods, currentRole));
         setAnniversaries(bundle.anniversaries);
         setTodos(bundle.todos);
+        setCheckins(bundle.checkins);
+        setStickers(bundle.stickers);
         setCloudSyncState('synced');
       }
     } catch {
       setCloudSyncState('error');
     }
-  }, [auth.unlocked, auth.spaceId]);
+  }, [auth.unlocked, auth.spaceId, currentRole, ensureMinimumFoods50]);
 
   // 订阅云端 Realtime（在线小绿点 + 拍一拍/来信/聊天 + 正在输入 + WebRTC 来电信令）
   useEffect(() => {
@@ -380,6 +587,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else if (payload.kind === 'poke') {
           hapticMedium();
           setRealtimeAlert(payload.message);
+        } else if (payload.kind === 'letter') {
+          const eventKey = payload.letterId
+            ? `ltr-unread:${payload.letterId}`
+            : `ltr-rt:${payload.message}:${Math.floor(Date.now() / 5000)}`;
+          if (!hasNotifiedEnvelopeEvent(eventKey)) {
+            markEnvelopeEventNotified(eventKey);
+            const sender = configRef.current.profiles[payload.fromSlot];
+            fireLetterPopupAndSound({
+              letterId: payload.letterId,
+              fromName: sender?.nickname || 'TA',
+              fromAvatar: sender?.avatar,
+              title: payload.letterTitle || '收到一封新信封',
+              summary: payload.message,
+            });
+          }
         } else {
           hapticSuccess();
           setRealtimeAlert(payload.message);
@@ -424,7 +646,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange', onVisibility);
       sub.unsubscribe();
     };
-  }, [cloudConfigured, auth.unlocked, auth.spaceId, currentRole, refreshFromCloud]);
+  }, [cloudConfigured, auth.unlocked, auth.spaceId, currentRole, refreshFromCloud, fireLetterPopupAndSound]);
 
   const unreadChatCount = useMemo(
     () => chats.filter((m) => m.sender !== currentRole && !m.isRead).length,
@@ -511,14 +733,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSchedules(bundle.schedules);
         setAppointments(bundle.appointments);
         setLetters(bundle.letters);
-        setFoods(bundle.foods);
+        setFoods(ensureMinimumFoods50(spaceId, bundle.foods, 'a'));
         setAnniversaries(bundle.anniversaries);
         setTodos(bundle.todos);
+        setCheckins(bundle.checkins);
+        setStickers(bundle.stickers);
       }
       hapticSuccess();
       showToast('专属云端小窝已建好，快把暗号发给 TA 牵手吧');
     },
-    [auth.deviceId, showToast]
+    [auth.deviceId, ensureMinimumFoods50, showToast]
   );
 
   const completeJoinOrClaim = useCallback(
@@ -550,14 +774,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSchedules(bundle.schedules);
         setAppointments(bundle.appointments);
         setLetters(bundle.letters);
-        setFoods(bundle.foods);
+        setFoods(ensureMinimumFoods50(spaceId, bundle.foods, params.slot));
         setAnniversaries(bundle.anniversaries);
         setTodos(bundle.todos);
+        setCheckins(bundle.checkins);
+        setStickers(bundle.stickers);
       }
       hapticSuccess();
       showToast('牵手成功，双方已进入实时同步');
     },
-    [auth.deviceId, showToast]
+    [auth.deviceId, ensureMinimumFoods50, showToast]
   );
 
   const completeLocalBind = useCallback(
@@ -822,6 +1048,157 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [auth.spaceId, currentRole, dispatchChatMessage]
   );
 
+  const sendStickerMessage = useCallback(
+    async (stickerUrl: string) => {
+      if (!stickerUrl) return;
+      hapticLight();
+      const msg: ChatMessage = {
+        id: makeId('chat'),
+        sender: currentRole,
+        type: 'image',
+        content: '[表情]',
+        mediaUrl: stickerUrl,
+        metadata: { isSticker: true },
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      };
+      await dispatchChatMessage(msg, '[表情]');
+    },
+    [currentRole, dispatchChatMessage]
+  );
+
+  const saveImageAsSticker = useCallback(
+    async (source: File | string): Promise<boolean> => {
+      try {
+        if (typeof source === 'string' && stickers.some((s) => s.url === source)) {
+          showToast('这张图片已经在表情库里啦');
+          return true;
+        }
+        const stickerDataUrl =
+          typeof source === 'string'
+            ? await convertImageUrlToStickerDataUrl(source, 220)
+            : await convertFileToStickerDataUrl(source, 220);
+
+        const finalUrl = stickerDataUrl.startsWith('data:image/')
+          ? await uploadStickerDataUrl(auth.spaceId, stickerDataUrl)
+          : stickerDataUrl;
+
+        if (stickers.some((s) => s.url === finalUrl)) {
+          showToast('这张图片已经在表情库里啦');
+          return true;
+        }
+
+        const created: CustomSticker = {
+          id: makeId('stk'),
+          url: finalUrl,
+          createdBy: currentRole,
+          createdAt: new Date().toISOString(),
+        };
+        setStickers((prev) => [created, ...prev]);
+        insertStickerRemote(auth.spaceId, created).catch(() => {});
+        hapticSuccess();
+        showToast('已转成表情存入表情库 ✨');
+        return true;
+      } catch {
+        showToast('转存表情失败，换一张图片试试');
+        return false;
+      }
+    },
+    [auth.spaceId, currentRole, showToast, stickers]
+  );
+
+  const deleteSticker = useCallback(
+    (id: string) => {
+      hapticLight();
+      setStickers((prev) => prev.filter((s) => s.id !== id));
+      deleteStickerRemote(auth.spaceId, id).catch(() => {});
+      showToast('已从表情库移除');
+    },
+    [auth.spaceId, showToast]
+  );
+
+  // ---------- 地图照片打卡 ----------
+  const addCheckin = useCallback(
+    async (item: Omit<MapCheckin, 'id' | 'creator' | 'createdAt'>): Promise<MapCheckin> => {
+      hapticSuccess();
+      const created: MapCheckin = {
+        ...item,
+        id: makeId('chk'),
+        creator: currentRole,
+        createdAt: new Date().toISOString(),
+      };
+      setCheckins((prev) => [created, ...prev]);
+      insertCheckinRemote(auth.spaceId, created).catch(() => {});
+      const myName = configRef.current.profiles[currentRole].nickname;
+      notifySenderRef.current({
+        kind: 'checkin',
+        fromSlot: currentRole,
+        message: `📍 ${myName} 在「${created.title}」打卡存了 ${created.photos.length} 张照片`,
+      });
+      showToast(`已在「${created.title}」完成地图打卡 📍`);
+      return created;
+    },
+    [auth.spaceId, currentRole, showToast]
+  );
+
+  const appendCheckinPhotos = useCallback(
+    async (checkinId: string, newPhotos: string[], updatedNote?: string) => {
+      if (newPhotos.length === 0 && updatedNote === undefined) return;
+      hapticSuccess();
+      let updatedItem: MapCheckin | null = null;
+      setCheckins((prev) =>
+        prev.map((c) => {
+          if (c.id !== checkinId) return c;
+          updatedItem = {
+            ...c,
+            photos: [...c.photos, ...newPhotos],
+            note: updatedNote !== undefined ? updatedNote : c.note,
+          };
+          return updatedItem;
+        })
+      );
+      if (updatedItem) {
+        updateCheckinRemote(auth.spaceId, updatedItem).catch(() => {});
+      }
+      showToast(
+        newPhotos.length > 0 ? `已向该打卡地点新存入 ${newPhotos.length} 张照片 ✨` : '打卡笔记已更新'
+      );
+    },
+    [auth.spaceId, showToast]
+  );
+
+  const deleteCheckinPhoto = useCallback(
+    async (checkinId: string, photoIndex: number) => {
+      hapticLight();
+      let updatedItem: MapCheckin | null = null;
+      setCheckins((prev) =>
+        prev.map((c) => {
+          if (c.id !== checkinId) return c;
+          updatedItem = {
+            ...c,
+            photos: c.photos.filter((_, i) => i !== photoIndex),
+          };
+          return updatedItem;
+        })
+      );
+      if (updatedItem) {
+        updateCheckinRemote(auth.spaceId, updatedItem).catch(() => {});
+      }
+      showToast('已移除该张打卡照片');
+    },
+    [auth.spaceId, showToast]
+  );
+
+  const deleteCheckin = useCallback(
+    async (id: string) => {
+      hapticLight();
+      setCheckins((prev) => prev.filter((c) => c.id !== id));
+      deleteCheckinRemote(auth.spaceId, id).catch(() => {});
+      showToast('已删除该打卡地点');
+    },
+    [auth.spaceId, showToast]
+  );
+
   const sendVideoMessage = useCallback(
     async (file: File) => {
       if (file.size > 28 * 1024 * 1024) {
@@ -1009,6 +1386,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [auth.spaceId, showToast]
   );
 
+  const updatePeriodTimes = useCallback(
+    async (slots: PeriodTimeSlot[]) => {
+      hapticSuccess();
+      await persistConfig((prev) => ({
+        ...prev,
+        periodTimes: slots,
+      }));
+      showToast('课表作息数字时间已保存更新 ⏰');
+    },
+    [persistConfig, showToast]
+  );
+
   // ---------- 约会预约 ----------
   const addAppointment = useCallback(
     (item: Omit<Appointment, 'id' | 'creator' | 'status' | 'createdAt'>) => {
@@ -1089,6 +1478,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notifySenderRef.current({
         kind: 'letter',
         fromSlot: currentRole,
+        letterId: created.id,
+        letterTitle: created.title,
         message: `💌 收到 ${myName} 发送的新信封，快去破印拆封吧`,
       });
       return created;
@@ -1125,7 +1516,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notifySenderRef.current({
         kind: 'letter',
         fromSlot: currentRole,
-        message: `✉️ ${myName} 在信封末尾给你写了回信`,
+        letterId,
+        letterTitle: target?.title || '信封新回信',
+        message: `✉️ ${myName} 在信封末尾给你写了回信：${content.trim().slice(0, 28)}`,
       });
       showToast('回信已夹进信封末尾');
     },
@@ -1263,6 +1656,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     foods,
     anniversaries,
     todos,
+    checkins,
+    stickers,
     activeTab,
     setActiveTab,
     showSettings,
@@ -1290,6 +1685,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toastMessage,
     showToast,
     realtimeAlert,
+    incomingLetterPopup,
+    closeIncomingLetterPopup,
+    pendingOpenLetterId,
+    setPendingOpenLetterId,
+    envelopeAlertSettings,
+    updateEnvelopeAlertSettings,
+    triggerTestLetterAlert,
     probeSecretCode,
     completeCreateSpace,
     completeJoinOrClaim,
@@ -1303,6 +1705,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     uploadPhoto,
     sendTextMessage,
     sendImageMessage,
+    sendStickerMessage,
     sendVideoMessage,
     sendAudioMessage,
     sendLocationMessage,
@@ -1310,6 +1713,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     markAllChatRead,
     deleteChatMessage,
     notifyTyping,
+    saveImageAsSticker,
+    deleteSticker,
+    addCheckin,
+    appendCheckinPhotos,
+    deleteCheckinPhoto,
+    deleteCheckin,
     activeCall,
     setActiveCall,
     startCall,
@@ -1318,6 +1727,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveTodayMood,
     addSchedule,
     deleteSchedule,
+    updatePeriodTimes,
     addAppointment,
     respondAppointment,
     deleteAppointment,

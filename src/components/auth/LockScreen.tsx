@@ -6,7 +6,6 @@ import {
   Camera,
   Cloud,
   CloudOff,
-  Heart,
   KeyRound,
   Loader2,
   Sparkles,
@@ -17,6 +16,7 @@ import type { RoleId } from '../../types';
 import { getTodayISO } from '../../utils/date';
 import { hapticWarning } from '../../utils/haptics';
 import { isCloudConfigured } from '../../services/supabase';
+import { AppLogo } from '../common/AppLogo';
 import { Avatar } from '../common/Avatar';
 
 export const LockScreen: React.FC = () => {
@@ -237,9 +237,9 @@ export const LockScreen: React.FC = () => {
                 <motion.div
                   animate={{ y: [0, -5, 0] }}
                   transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut' }}
-                  className="w-16 h-16 rounded-[22px] bg-white border border-[#EFEAE2] shadow-[0_12px_30px_rgba(232,141,114,0.16)] flex items-center justify-center mb-5"
+                  className="w-[74px] h-[74px] rounded-[22px] shadow-[0_14px_34px_rgba(79,70,229,0.16)] overflow-hidden mb-5 ring-1 ring-black/[0.06]"
                 >
-                  <Heart className="w-7 h-7 text-[#E88D72] fill-[#E88D72]" />
+                  <AppLogo size={74} />
                 </motion.div>
                 <h1 className="text-[24px] font-semibold tracking-tight text-[#2D2A26]">
                   拾光小窝

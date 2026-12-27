@@ -20,9 +20,10 @@ create table if not exists public.couple_spaces (
   updated_at timestamptz not null default now()
 );
 
--- 兼容从 v1 平滑升级：幂等补齐新列
+-- 兼容从 v1/v2 平滑升级：幂等补齐新列
 alter table public.couple_spaces add column if not exists daily_answers jsonb not null default '{}'::jsonb;
 alter table public.couple_spaces add column if not exists care_cycle jsonb;
+alter table public.couple_spaces add column if not exists period_times jsonb;
 
 -- 2. 实时聊天消息表 (v2 新增：文字/图片/视频/语音/位置/通话记录)
 create table if not exists public.chat_messages (
@@ -139,6 +140,31 @@ create table if not exists public.todo_items (
   created_at timestamptz not null default now()
 );
 
+-- 10. 地图照片打卡表 (v3 新增：支持把多张照片存进打卡地点)
+create table if not exists public.map_checkins (
+  id text primary key,
+  space_id uuid not null references public.couple_spaces(id) on delete cascade,
+  creator_slot text not null,
+  title text not null,
+  address text not null default '',
+  lat double precision not null,
+  lng double precision not null,
+  category text not null default 'date',
+  note text not null default '',
+  photos jsonb not null default '[]'::jsonb,
+  checkin_date text not null,
+  created_at timestamptz not null default now()
+);
+
+-- 11. 聊天自定义图片表情包表 (v3 新增)
+create table if not exists public.custom_stickers (
+  id text primary key,
+  space_id uuid not null references public.couple_spaces(id) on delete cascade,
+  url text not null,
+  created_by_slot text not null,
+  created_at timestamptz not null default now()
+);
+
 -- 索引
 create index if not exists idx_chat_messages_space_time on public.chat_messages(space_id, created_at);
 create index if not exists idx_mood_records_space on public.mood_records(space_id);
@@ -148,6 +174,8 @@ create index if not exists idx_letters_space on public.letters(space_id);
 create index if not exists idx_food_items_space on public.food_items(space_id);
 create index if not exists idx_anniversaries_space on public.anniversaries(space_id);
 create index if not exists idx_todo_items_space on public.todo_items(space_id);
+create index if not exists idx_map_checkins_space on public.map_checkins(space_id);
+create index if not exists idx_custom_stickers_space on public.custom_stickers(space_id);
 
 -- 开启行级安全策略 (RLS) 与 replica identity full
 do $$
@@ -163,7 +191,9 @@ begin
     'letters',
     'food_items',
     'anniversaries',
-    'todo_items'
+    'todo_items',
+    'map_checkins',
+    'custom_stickers'
   ]
   loop
     execute format('alter table public.%I enable row level security', tbl);
@@ -176,7 +206,7 @@ begin
   end loop;
 end $$;
 
--- 开启全部 9 张表的 Supabase Realtime 实时同步广播
+-- 开启全部 11 张表的 Supabase Realtime 实时同步广播
 do $$
 declare
   tbl text;
@@ -190,7 +220,9 @@ begin
     'letters',
     'food_items',
     'anniversaries',
-    'todo_items'
+    'todo_items',
+    'map_checkins',
+    'custom_stickers'
   ]
   loop
     if not exists (

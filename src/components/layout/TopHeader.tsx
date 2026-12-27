@@ -22,8 +22,9 @@ export const TopHeader: React.FC = () => {
   const tabTitle: Record<typeof activeTab, string> = {
     chat: partner.bound ? partner.nickname : config.spaceName,
     envelope: '信封',
+    map: '足迹打卡',
     list: '清单',
-    schedule: '预约',
+    schedule: '课表与预约',
   };
 
   return (

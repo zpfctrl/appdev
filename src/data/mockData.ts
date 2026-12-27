@@ -4,10 +4,12 @@ import type {
   ChatMessage,
   FoodItem,
   Letter,
+  MapCheckin,
   MoodMeta,
   MoodRecord,
   MoodType,
   PeaceRule,
+  PeriodTimeSlot,
   RoleId,
   ScheduleItem,
   SpaceConfig,
@@ -68,12 +70,80 @@ export const AVATAR_PRESETS = ['🧸', '🌻', '🐱', '🐰', '🦊', '🐻', '
 
 export const FOOD_TAGS = [...FOOD_SUB_TAGS, ...DRINK_SUB_TAGS];
 
+export const DEFAULT_PERIOD_TIMES: PeriodTimeSlot[] = [
+  { period: 1, startTime: '08:00', endTime: '08:45' },
+  { period: 2, startTime: '08:55', endTime: '09:40' },
+  { period: 3, startTime: '10:00', endTime: '10:45' },
+  { period: 4, startTime: '10:55', endTime: '11:40' },
+  { period: 5, startTime: '14:00', endTime: '14:45' },
+  { period: 6, startTime: '14:55', endTime: '15:40' },
+  { period: 7, startTime: '16:00', endTime: '16:45' },
+  { period: 8, startTime: '16:55', endTime: '17:40' },
+  { period: 9, startTime: '19:00', endTime: '19:45' },
+  { period: 10, startTime: '19:55', endTime: '20:40' },
+  { period: 11, startTime: '20:50', endTime: '21:35' },
+  { period: 12, startTime: '21:40', endTime: '22:25' },
+];
+
+export const PERIOD_TIME_PRESETS: Array<{
+  id: string;
+  label: string;
+  desc: string;
+  slots: PeriodTimeSlot[];
+}> = [
+  {
+    id: 'std-800',
+    label: '08:00 标准作息',
+    desc: '早八 08:00 · 下午 14:00 · 晚课 19:00',
+    slots: DEFAULT_PERIOD_TIMES,
+  },
+  {
+    id: 'std-830',
+    label: '08:30 推迟早八',
+    desc: '早八 08:30 · 下午 14:00 · 晚课 19:00',
+    slots: [
+      { period: 1, startTime: '08:30', endTime: '09:15' },
+      { period: 2, startTime: '09:20', endTime: '10:05' },
+      { period: 3, startTime: '10:25', endTime: '11:10' },
+      { period: 4, startTime: '11:15', endTime: '12:00' },
+      { period: 5, startTime: '14:00', endTime: '14:45' },
+      { period: 6, startTime: '14:50', endTime: '15:35' },
+      { period: 7, startTime: '15:55', endTime: '16:40' },
+      { period: 8, startTime: '16:45', endTime: '17:30' },
+      { period: 9, startTime: '19:00', endTime: '19:45' },
+      { period: 10, startTime: '19:50', endTime: '20:35' },
+      { period: 11, startTime: '20:45', endTime: '21:30' },
+      { period: 12, startTime: '21:35', endTime: '22:20' },
+    ],
+  },
+  {
+    id: 'summer-1430',
+    label: '14:30 夏季作息',
+    desc: '早八 08:00 · 下午 14:30 · 晚课 19:30',
+    slots: [
+      { period: 1, startTime: '08:00', endTime: '08:45' },
+      { period: 2, startTime: '08:55', endTime: '09:40' },
+      { period: 3, startTime: '10:00', endTime: '10:45' },
+      { period: 4, startTime: '10:55', endTime: '11:40' },
+      { period: 5, startTime: '14:30', endTime: '15:15' },
+      { period: 6, startTime: '15:25', endTime: '16:10' },
+      { period: 7, startTime: '16:30', endTime: '17:15' },
+      { period: 8, startTime: '17:25', endTime: '18:10' },
+      { period: 9, startTime: '19:30', endTime: '20:15' },
+      { period: 10, startTime: '20:25', endTime: '21:10' },
+      { period: 11, startTime: '21:20', endTime: '22:05' },
+      { period: 12, startTime: '22:10', endTime: '22:55' },
+    ],
+  },
+];
+
 export const CLASS_PRESETS = [
   { label: '第1-2节', startTime: '08:00', endTime: '09:40' },
   { label: '第3-4节', startTime: '10:00', endTime: '11:40' },
   { label: '第5-6节', startTime: '14:00', endTime: '15:40' },
   { label: '第7-8节', startTime: '16:00', endTime: '17:40' },
-  { label: '晚课', startTime: '19:00', endTime: '20:40' },
+  { label: '第9-10节', startTime: '19:00', endTime: '20:40' },
+  { label: '第11-12节', startTime: '20:50', endTime: '22:25' },
 ];
 
 export const DEFAULT_PEACE_RULES: PeaceRule[] = [
@@ -415,6 +485,38 @@ export function createInitialTodos(): TodoItem[] {
       memoryPhoto: makeIllustrationDataUrl('#DCE8F2', '#FFE8EA', '雨天热可可', '☔'),
       memoryNote: '半边肩膀都湿了，但捧着热杯子笑得特别傻，超级难忘。',
       createdBy: 'b',
+    },
+  ];
+}
+
+export function createInitialCheckins(): MapCheckin[] {
+  const now = new Date();
+  return [
+    {
+      id: 'chk-demo-1',
+      creator: 'b',
+      title: '湖畔日落长椅',
+      address: '杭州市 西湖风景区苏堤南口',
+      lat: 30.2318,
+      lng: 120.1408,
+      category: 'scenery',
+      note: '那天傍晚的橘子海晚霞特别温柔，我们坐着吹了好久的风，把照片留在这座城市的坐标里啦。',
+      photos: [makeIllustrationDataUrl('#FDE4CF', '#FBCFE8', '湖畔橘子海日落', '🌅')],
+      date: formatDateISO(addDays(now, -14)),
+      createdAt: new Date(Date.now() - 14 * 86400000).toISOString(),
+    },
+    {
+      id: 'chk-demo-2',
+      creator: 'a',
+      title: '巷口暖灯拉面馆',
+      address: '北京市 朝阳区三里屯太古里南区',
+      lat: 39.9355,
+      lng: 116.4551,
+      category: 'food',
+      note: '两个人抢着喝完最后一口柚子盐拉面汤，约定下次路过还要再打卡一次！',
+      photos: [makeIllustrationDataUrl('#DBEAFE', '#E0E7FF', '热腾腾柚子盐拉面', '🍜')],
+      date: formatDateISO(addDays(now, -5)),
+      createdAt: new Date(Date.now() - 5 * 86400000).toISOString(),
     },
   ];
 }

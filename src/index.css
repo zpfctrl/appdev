@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
 
 :root {
   /* Apple iOS 18 极简通透美学体系 */
@@ -165,4 +166,32 @@
     0 6px 16px rgba(224, 79, 79, 0.34),
     inset 0 2px 3px rgba(255, 232, 228, 0.5),
     inset 0 -2px 4px rgba(100, 20, 20, 0.38);
+}
+
+/* 纯 CSS GPU 帧切页淡入（起始透明度 0.94，永不阻塞、高速连切绝不白屏） */
+@keyframes tabPaneEnter {
+  from {
+    opacity: 0.94;
+    transform: translate3d(0, 3px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.tab-pane-enter {
+  animation: tabPaneEnter 130ms ease-out both;
+}
+
+/* 防止 Tailwind Preflight 的 img max-width 影响 Leaflet 地图瓦片拼接 */
+.leaflet-container img.leaflet-tile,
+.leaflet-container img.leaflet-marker-icon {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.leaflet-container {
+  font-family: inherit;
+  z-index: 1;
 }

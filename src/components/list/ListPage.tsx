@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
 import { AnniversaryTab } from './AnniversaryTab';
 import { FoodDecider } from './FoodDecider';
 import { TodoMemoryTab } from './TodoMemoryTab';
@@ -17,8 +16,8 @@ export const ListPage: React.FC = () => {
 
   return (
     <div className="px-4 pt-3 pb-28 space-y-4">
-      {/* Apple iOS 分段控制器 */}
-      <div className="bg-black/[0.06] rounded-[18px] p-1 grid grid-cols-3">
+      {/* Apple iOS 纯 CSS 丝滑分段控制器（杜绝快速连点动画竞争） */}
+      <div className="bg-black/[0.06] rounded-[18px] p-1 grid grid-cols-3 gap-1">
         {SUB_TABS.map(({ key, label }) => {
           const active = subTab === key;
           return (
@@ -26,18 +25,13 @@ export const ListPage: React.FC = () => {
               key={key}
               type="button"
               onClick={() => setSubTab(key)}
-              className="relative py-2 rounded-[14px] text-[13px] font-semibold transition-colors"
+              className={`py-2 rounded-[14px] text-[13px] font-semibold transition-all duration-150 ${
+                active
+                  ? 'bg-white text-[#1C1C1E] shadow-[0_2px_8px_rgba(0,0,0,0.08)]'
+                  : 'text-[#636366] bg-transparent'
+              }`}
             >
-              {active && (
-                <motion.span
-                  layoutId="list-subtab-pill"
-                  transition={{ type: 'spring', stiffness: 440, damping: 34 }}
-                  className="absolute inset-0 rounded-[14px] bg-white shadow-[0_2px_8px_rgba(0,0,0,0.08)]"
-                />
-              )}
-              <span className={`relative z-10 ${active ? 'text-[#1C1C1E]' : 'text-[#636366]'}`}>
-                {label}
-              </span>
+              {label}
             </button>
           );
         })}

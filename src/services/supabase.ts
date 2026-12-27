@@ -6,13 +6,16 @@ import type {
   CareCycleConfig,
   ChatMessage,
   CloudConfig,
+  CustomSticker,
   DailyAnswerMap,
   FoodCategory,
   FoodItem,
   Letter,
+  MapCheckin,
   MoodRecord,
   PartnerProfile,
   PeaceRule,
+  PeriodTimeSlot,
   RoleId,
   ScheduleItem,
   SpaceConfig,
@@ -119,6 +122,7 @@ export interface SpaceRow {
   peace_rules?: PeaceRule[] | null;
   daily_answers?: DailyAnswerMap | null;
   care_cycle?: CareCycleConfig | null;
+  period_times?: PeriodTimeSlot[] | null;
 }
 
 function mapSpaceRow(row: SpaceRow): SpaceConfig {
@@ -156,6 +160,10 @@ function mapSpaceRow(row: SpaceRow): SpaceConfig {
         : DEFAULT_PEACE_RULES,
     dailyAnswers: row.daily_answers && typeof row.daily_answers === 'object' ? row.daily_answers : {},
     careCycle: row.care_cycle || undefined,
+    periodTimes:
+      Array.isArray(row.period_times) && row.period_times.length > 0
+        ? row.period_times
+        : undefined,
   };
 }
 
@@ -284,6 +292,46 @@ export interface FullSpaceBundle {
   foods: FoodItem[];
   anniversaries: Anniversary[];
   todos: TodoItem[];
+  checkins: MapCheckin[];
+  stickers: CustomSticker[];
+}
+
+const FALLBACK_CHECKIN_CAT = '__map_checkin__';
+const FALLBACK_STICKER_CAT = '__sticker__';
+
+function parseFallbackCheckinFromTodo(r: {
+  id: string;
+  title: string;
+  target_date?: string | null;
+  memory_photo?: string | null;
+  memory_note?: string | null;
+  created_by_slot: string;
+  created_at: string;
+}): MapCheckin | null {
+  try {
+    const parsed = JSON.parse(r.memory_note || '{}') as Partial<MapCheckin>;
+    if (typeof parsed.lat !== 'number' || typeof parsed.lng !== 'number') return null;
+    const photos = Array.isArray(parsed.photos)
+      ? parsed.photos.filter(Boolean)
+      : r.memory_photo
+      ? [r.memory_photo]
+      : [];
+    return {
+      id: r.id,
+      creator: (r.created_by_slot as RoleId) || 'a',
+      title: r.title,
+      address: parsed.address || '',
+      lat: parsed.lat,
+      lng: parsed.lng,
+      category: parsed.category || 'date',
+      note: parsed.note || '',
+      photos,
+      date: r.target_date || parsed.date || r.created_at.slice(0, 10),
+      createdAt: r.created_at,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function inferCategory(row: { category?: string | null; tags?: unknown }): FoodCategory {
@@ -296,47 +344,138 @@ export async function fetchFullSpaceBundle(spaceId: string): Promise<FullSpaceBu
   const client = getSupabaseClient();
   if (!client) return null;
 
-  const [spaceRes, chatRes, moodRes, schRes, aptRes, ltrRes, foodRes, annRes, todoRes] =
-    await Promise.all([
-      client.from('couple_spaces').select('*').eq('id', spaceId).maybeSingle(),
-      client
-        .from('chat_messages')
-        .select('*')
-        .eq('space_id', spaceId)
-        .order('created_at', { ascending: true })
-        .limit(200),
-      client
-        .from('mood_records')
-        .select('*')
-        .eq('space_id', spaceId)
-        .order('created_at', { ascending: false }),
-      client.from('schedule_items').select('*').eq('space_id', spaceId),
-      client
-        .from('appointments')
-        .select('*')
-        .eq('space_id', spaceId)
-        .order('created_at', { ascending: false }),
-      client
-        .from('letters')
-        .select('*')
-        .eq('space_id', spaceId)
-        .order('created_at', { ascending: false }),
-      client
-        .from('food_items')
-        .select('*')
-        .eq('space_id', spaceId)
-        .order('created_at', { ascending: false }),
-      client.from('anniversaries').select('*').eq('space_id', spaceId),
-      client
-        .from('todo_items')
-        .select('*')
-        .eq('space_id', spaceId)
-        .order('created_at', { ascending: false }),
-    ]);
+  const [
+    spaceRes,
+    chatRes,
+    moodRes,
+    schRes,
+    aptRes,
+    ltrRes,
+    foodRes,
+    annRes,
+    todoRes,
+    checkinRes,
+    stickerRes,
+  ] = await Promise.all([
+    client.from('couple_spaces').select('*').eq('id', spaceId).maybeSingle(),
+    client
+      .from('chat_messages')
+      .select('*')
+      .eq('space_id', spaceId)
+      .order('created_at', { ascending: true })
+      .limit(200),
+    client
+      .from('mood_records')
+      .select('*')
+      .eq('space_id', spaceId)
+      .order('created_at', { ascending: false }),
+    client.from('schedule_items').select('*').eq('space_id', spaceId),
+    client
+      .from('appointments')
+      .select('*')
+      .eq('space_id', spaceId)
+      .order('created_at', { ascending: false }),
+    client
+      .from('letters')
+      .select('*')
+      .eq('space_id', spaceId)
+      .order('created_at', { ascending: false }),
+    client
+      .from('food_items')
+      .select('*')
+      .eq('space_id', spaceId)
+      .order('created_at', { ascending: false }),
+    client.from('anniversaries').select('*').eq('space_id', spaceId),
+    client
+      .from('todo_items')
+      .select('*')
+      .eq('space_id', spaceId)
+      .order('created_at', { ascending: false }),
+    client
+      .from('map_checkins')
+      .select('*')
+      .eq('space_id', spaceId)
+      .order('created_at', { ascending: false }),
+    client
+      .from('custom_stickers')
+      .select('*')
+      .eq('space_id', spaceId)
+      .order('created_at', { ascending: false }),
+  ]);
 
   if (!spaceRes.data) return null;
 
   const chatTableMissing = Boolean(chatRes.error && isMissingTableError(chatRes.error));
+  const checkinTableMissing = Boolean(checkinRes.error && isMissingTableError(checkinRes.error));
+  const stickerTableMissing = Boolean(stickerRes.error && isMissingTableError(stickerRes.error));
+
+  const rawTodos = todoRes.data || [];
+  const normalTodos: TodoItem[] = [];
+  const fallbackCheckins: MapCheckin[] = [];
+  const fallbackStickers: CustomSticker[] = [];
+
+  for (const r of rawTodos) {
+    if (r.category === FALLBACK_CHECKIN_CAT) {
+      const parsed = parseFallbackCheckinFromTodo(r);
+      if (parsed) fallbackCheckins.push(parsed);
+    } else if (r.category === FALLBACK_STICKER_CAT) {
+      if (r.memory_photo) {
+        fallbackStickers.push({
+          id: r.id,
+          url: r.memory_photo,
+          createdBy: r.created_by_slot as RoleId,
+          createdAt: r.created_at,
+        });
+      }
+    } else {
+      normalTodos.push({
+        id: r.id,
+        category: r.category,
+        title: r.title,
+        targetDate: r.target_date || undefined,
+        completed: Boolean(r.completed),
+        completedAt: r.completed_at || undefined,
+        memoryPhoto: r.memory_photo || undefined,
+        memoryNote: r.memory_note || undefined,
+        createdBy: r.created_by_slot as RoleId,
+      });
+    }
+  }
+
+  const tableCheckins: MapCheckin[] = checkinTableMissing
+    ? []
+    : (checkinRes.data || []).map((r) => ({
+        id: r.id,
+        creator: r.creator_slot as RoleId,
+        title: r.title,
+        address: r.address || '',
+        lat: Number(r.lat),
+        lng: Number(r.lng),
+        category: r.category || 'date',
+        note: r.note || '',
+        photos: Array.isArray(r.photos) ? r.photos : [],
+        date: r.checkin_date || r.created_at.slice(0, 10),
+        createdAt: r.created_at,
+      }));
+
+  const tableStickers: CustomSticker[] = stickerTableMissing
+    ? []
+    : (stickerRes.data || []).map((r) => ({
+        id: r.id,
+        url: r.url,
+        createdBy: r.created_by_slot as RoleId,
+        createdAt: r.created_at,
+      }));
+
+  // 合并专属表与降级表记录并按 ID 去重
+  const checkinMap = new Map<string, MapCheckin>();
+  for (const c of [...tableCheckins, ...fallbackCheckins]) {
+    if (!checkinMap.has(c.id)) checkinMap.set(c.id, c);
+  }
+  const stickerMap = new Map<string, CustomSticker>();
+  for (const s of [...tableStickers, ...fallbackStickers]) {
+    if (!stickerMap.has(s.id)) stickerMap.set(s.id, s);
+  }
 
   return {
     config: mapSpaceRow(spaceRes.data as SpaceRow),
@@ -415,17 +554,13 @@ export async function fetchFullSpaceBundle(spaceId: string): Promise<FullSpaceBu
       countType: r.count_type,
       icon: r.icon || '💞',
     })),
-    todos: (todoRes.data || []).map((r) => ({
-      id: r.id,
-      category: r.category,
-      title: r.title,
-      targetDate: r.target_date || undefined,
-      completed: Boolean(r.completed),
-      completedAt: r.completed_at || undefined,
-      memoryPhoto: r.memory_photo || undefined,
-      memoryNote: r.memory_note || undefined,
-      createdBy: r.created_by_slot as RoleId,
-    })),
+    todos: normalTodos,
+    checkins: Array.from(checkinMap.values()).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    ),
+    stickers: Array.from(stickerMap.values()).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    ),
   };
 }
 
@@ -449,18 +584,28 @@ export async function syncSpaceConfigRemote(
     updated_at: new Date().toISOString(),
   };
 
-  // 先尝试写入包含 v2 新字段的完整载荷；如果用户还没执行 v2 SQL 补齐新列，自动降级只写基础列确保个人资料 100% 保存成功！
+  // 先尝试写入包含 v2/v3 新字段的完整载荷；如果用户还没执行新版 SQL 补齐新列，逐级降级确保个人资料 100% 保存成功！
   const { error } = await client
     .from('couple_spaces')
     .update({
       ...basePayload,
       daily_answers: config.dailyAnswers || {},
       care_cycle: config.careCycle || null,
+      period_times: config.periodTimes || null,
     })
     .eq('id', spaceId);
 
   if (error) {
     if (error.message?.includes('column') || error.code === 'PGRST204') {
+      const retryV2 = await client
+        .from('couple_spaces')
+        .update({
+          ...basePayload,
+          daily_answers: config.dailyAnswers || {},
+          care_cycle: config.careCycle || null,
+        })
+        .eq('id', spaceId);
+      if (!retryV2.error) return { ok: true };
       const retry = await client.from('couple_spaces').update(basePayload).eq('id', spaceId);
       if (retry.error) return { ok: false, error: retry.error.message };
       return { ok: true };
@@ -731,6 +876,150 @@ export async function deleteTodoRemote(spaceId: string, id: string) {
   await client.from('todo_items').delete().eq('id', id).eq('space_id', spaceId);
 }
 
+// ---------- 地图照片打卡云端 CRUD（无感降级兼容旧库） ----------
+export async function insertCheckinRemote(spaceId: string, item: MapCheckin) {
+  const client = getSupabaseClient();
+  if (!client || spaceId === 'local-space') return;
+  const { error } = await client.from('map_checkins').insert({
+    id: item.id,
+    space_id: spaceId,
+    creator_slot: item.creator,
+    title: item.title,
+    address: item.address,
+    lat: item.lat,
+    lng: item.lng,
+    category: item.category,
+    note: item.note,
+    photos: item.photos,
+    checkin_date: item.date,
+    created_at: item.createdAt,
+  });
+  if (error && isMissingTableError(error)) {
+    await client.from('todo_items').insert({
+      id: item.id,
+      space_id: spaceId,
+      category: FALLBACK_CHECKIN_CAT,
+      title: item.title,
+      target_date: item.date,
+      completed: true,
+      completed_at: item.date,
+      memory_photo: item.photos[0] || null,
+      memory_note: JSON.stringify({
+        address: item.address,
+        lat: item.lat,
+        lng: item.lng,
+        category: item.category,
+        note: item.note,
+        photos: item.photos,
+        date: item.date,
+      }),
+      created_by_slot: item.creator,
+      created_at: item.createdAt,
+    });
+  }
+}
+
+export async function updateCheckinRemote(spaceId: string, item: MapCheckin) {
+  const client = getSupabaseClient();
+  if (!client || spaceId === 'local-space') return;
+  const { error } = await client
+    .from('map_checkins')
+    .update({
+      title: item.title,
+      address: item.address,
+      note: item.note,
+      photos: item.photos,
+    })
+    .eq('id', item.id)
+    .eq('space_id', spaceId);
+  if (error && isMissingTableError(error)) {
+    await client
+      .from('todo_items')
+      .update({
+        title: item.title,
+        memory_photo: item.photos[0] || null,
+        memory_note: JSON.stringify({
+          address: item.address,
+          lat: item.lat,
+          lng: item.lng,
+          category: item.category,
+          note: item.note,
+          photos: item.photos,
+          date: item.date,
+        }),
+      })
+      .eq('id', item.id)
+      .eq('space_id', spaceId);
+  }
+}
+
+export async function deleteCheckinRemote(spaceId: string, id: string) {
+  const client = getSupabaseClient();
+  if (!client || spaceId === 'local-space') return;
+  const { error } = await client.from('map_checkins').delete().eq('id', id).eq('space_id', spaceId);
+  if (error && isMissingTableError(error)) {
+    await client.from('todo_items').delete().eq('id', id).eq('space_id', spaceId);
+  }
+}
+
+// ---------- 自定义表情包云端 CRUD（无感降级兼容旧库） ----------
+export async function insertStickerRemote(spaceId: string, item: CustomSticker) {
+  const client = getSupabaseClient();
+  if (!client || spaceId === 'local-space') return;
+  const { error } = await client.from('custom_stickers').insert({
+    id: item.id,
+    space_id: spaceId,
+    url: item.url,
+    created_by_slot: item.createdBy,
+    created_at: item.createdAt,
+  });
+  if (error && isMissingTableError(error)) {
+    await client.from('todo_items').insert({
+      id: item.id,
+      space_id: spaceId,
+      category: FALLBACK_STICKER_CAT,
+      title: 'custom_sticker',
+      completed: true,
+      memory_photo: item.url,
+      created_by_slot: item.createdBy,
+      created_at: item.createdAt,
+    });
+  }
+}
+
+export async function deleteStickerRemote(spaceId: string, id: string) {
+  const client = getSupabaseClient();
+  if (!client || spaceId === 'local-space') return;
+  const { error } = await client
+    .from('custom_stickers')
+    .delete()
+    .eq('id', id)
+    .eq('space_id', spaceId);
+  if (error && isMissingTableError(error)) {
+    await client.from('todo_items').delete().eq('id', id).eq('space_id', spaceId);
+  }
+}
+
+export async function uploadStickerDataUrl(spaceId: string, dataUrl: string): Promise<string> {
+  const client = getSupabaseClient();
+  if (!client || spaceId === 'local-space' || !dataUrl.startsWith('data:image/')) {
+    return dataUrl;
+  }
+  try {
+    const blob = dataUrlToBlob(dataUrl);
+    const ext = blob.type.includes('webp') ? 'webp' : blob.type.includes('png') ? 'png' : 'jpg';
+    const path = `${spaceId}/sticker-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+    const { error } = await client.storage
+      .from('couple-media')
+      .upload(path, blob, { contentType: blob.type || 'image/webp', upsert: true });
+    if (error) return dataUrl;
+    const { data } = client.storage.from('couple-media').getPublicUrl(path);
+    return data.publicUrl || dataUrl;
+  } catch {
+    return dataUrl;
+  }
+}
+
 // ---------- 媒体上传（图片 / 视频 / 语音） ----------
 export async function uploadMediaImage(
   spaceId: string,
@@ -786,10 +1075,12 @@ export async function uploadChatBinary(
 
 // ---------- Realtime 实时通道（在线绿点 + 拍一拍/来信 + 聊天消息 + 正在输入 + WebRTC 通话信令） ----------
 export interface RealtimeNotifyPayload {
-  kind: 'poke' | 'letter' | 'appointment' | 'confirmed' | 'chat';
+  kind: 'poke' | 'letter' | 'appointment' | 'confirmed' | 'chat' | 'checkin';
   fromSlot: RoleId;
   message: string;
   chatMsg?: ChatMessage;
+  letterId?: string;
+  letterTitle?: string;
 }
 
 export function subscribeToSpaceRealtime(
@@ -862,6 +1153,8 @@ export function subscribeToSpaceRealtime(
     'food_items',
     'anniversaries',
     'todo_items',
+    'map_checkins',
+    'custom_stickers',
   ];
 
   for (const table of subTables) {

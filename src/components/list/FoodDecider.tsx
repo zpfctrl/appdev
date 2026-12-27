@@ -343,8 +343,8 @@ export const FoodDecider: React.FC = () => {
         })}
       </div>
 
-      {/* 老空间若不足 80 道，提供一键补全 100 道常用美食与奶茶 */}
-      {foods.length < 80 && (
+      {/* 若纯美食不足 50 道或总数不足 100 道，提供一键补全 80 道精选美食与 30 款人气奶茶 */}
+      {(foodCount < 50 || foods.length < 100) && (
         <button
           type="button"
           disabled={importing}
@@ -356,7 +356,7 @@ export const FoodDecider: React.FC = () => {
           className="w-full py-2.5 px-4 rounded-2xl bg-[#EEF6FF] border border-[#CFE4FA] text-[#007AFF] text-[12.5px] font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
         >
           <Download className="w-4 h-4" />
-          {importing ? '正在导入 100 道精选库…' : '✨ 一键导入 100 道常用美食与人气奶茶'}
+          {importing ? '正在导入 110 道精选库…' : '✨ 一键补全 80 道精选美食与 30 款人气奶茶'}
         </button>
       )}
 
